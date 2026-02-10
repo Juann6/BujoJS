@@ -1,0 +1,877 @@
+from django.contrib import admin
+from django import forms
+from django.utils.html import format_html
+from django.urls import reverse
+from django.contrib.auth.models import User
+from decimal import Decimal
+from .models import (
+    Categoria, Descuento, Producto, Color, Talla, 
+    Variacion, ImagenProducto, HistorialPrecio, ConfiguracionSistema,
+    Venta, DetalleVenta
+)
+
+# =====================================================
+# FORMULARIOS PERSONALIZADOS
+# =====================================================
+
+class ColorForm(forms.ModelForm):
+    """Formulario con selector de color HTML5 nativo"""
+    class Meta:
+        model = Color
+        fields = '__all__'
+        widgets = {
+            'codigo_hex': forms.TextInput(attrs={
+                'type': 'color',
+                'style': '''
+                    width: 60px; 
+                    height: 40px; 
+                    padding: 2px;
+                    border-radius: 6px;
+                    border: 2px solid #ddd;
+                    cursor: pointer;
+                    transition: all 0.3s;
+                ''',
+                'onmouseover': "this.style.border='2px solid #666'",
+                'onmouseout': "this.style.border='2px solid #ddd'",
+                'title': 'Haz clic para seleccionar un color de la paleta'
+            }),
+            'nombre': forms.TextInput(attrs={
+                'placeholder': 'Ej: Rojo Fuego, Azul Marino...',
+                'style': 'width: 200px;'
+            })
+        }
+
+class VariacionForm(forms.ModelForm):
+    """Formulario con ayuda para cálculos"""
+    class Meta:
+        model = Variacion
+        fields = '__all__'
+    
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields['porcentaje_ganancia'].widget.attrs.update({
+            'placeholder': 'Ej: 30 para 30% MARGEN',
+            'style': 'width: 100px;'
+        })
+        self.fields['iva_porcentaje'].widget.attrs.update({
+            'placeholder': 'Ej: 19 para 19%',
+            'style': 'width: 100px;'
+        })
+        self.fields['costo_fijo_unitario'].widget.attrs.update({
+            'placeholder': 'Ej: 5000 para costos de $5.000',
+            'style': 'width: 120px;'
+        })
+
+# =====================================================
+# INLINES
+# =====================================================
+
+class ImagenProductoInline(admin.TabularInline):
+    model = ImagenProducto
+    extra = 1
+    fields = ('imagen', 'principal')
+    classes = ('collapse',)
+
+class DetalleVentaInline(admin.TabularInline):
+    model = DetalleVenta
+    extra = 1
+    fields = ('variacion', 'cantidad', 'precio_sin_iva', 'iva_monto', 'precio_final')
+    readonly_fields = ('precio_sin_iva', 'iva_monto', 'precio_final')
+    
+    def get_queryset(self, request):
+        return super().get_queryset(request).select_related(
+            'variacion__producto', 'variacion__color', 'variacion__talla'
+        )
+
+# =====================================================
+# ADMIN: CATEGORIA
+# =====================================================
+
+@admin.register(Categoria)
+class CategoriaAdmin(admin.ModelAdmin):
+    list_display = ('nombre', 'activa', 'productos_count')
+    list_filter = ('activa',)
+    search_fields = ('nombre',)
+    
+    def productos_count(self, obj):
+        count = obj.productos.count()
+        return format_html('<span style="font-weight: bold;">{}</span>', count)
+    productos_count.short_description = 'Productos'
+
+# =====================================================
+# ADMIN: COLOR
+# =====================================================
+
+@admin.register(Color)
+class ColorAdmin(admin.ModelAdmin):
+    form = ColorForm
+    list_display = ('muestra_color_lista', 'nombre', 'codigo_hex', 'acciones_rapidas')
+    list_display_links = ('muestra_color_lista', 'nombre')
+    search_fields = ('nombre', 'codigo_hex')
+    list_per_page = 20
+    
+    fieldsets = (
+        ('Información del Color', {
+            'fields': ('nombre', 'codigo_hex'),
+            'description': '''
+                <div style="
+                    background: #f8f9fa;
+                    padding: 10px;
+                    border-radius: 5px;
+                    margin-bottom: 15px;
+                    border-left: 4px solid #007bff;
+                ">
+                <strong>💡 Consejo:</strong> Haz clic en el cuadro de color para abrir el selector visual.
+                También puedes escribir manualmente el código HEX (ej: #FF0000 para rojo).
+                </div>
+            '''
+        }),
+    )
+    
+    def muestra_color_lista(self, obj):
+        if obj.codigo_hex:
+            return format_html(
+                '<div style="display: flex; align-items: center; justify-content: center; height: 40px;">'
+                '<div style="'
+                'width: 35px; '
+                'height: 35px; '
+                'background-color: {}; '
+                'border: 2px solid {}; '
+                'border-radius: 6px; '
+                'box-shadow: 0 3px 6px rgba(0,0,0,0.16); '
+                'cursor: pointer; '
+                '" title="{} - {}"></div>'
+                '</div>',
+                obj.codigo_hex,
+                '#333' if obj.codigo_hex.upper() != '#FFFFFF' else '#ccc',
+                obj.nombre,
+                obj.codigo_hex
+            )
+        return "❌ Sin color"
+    muestra_color_lista.short_description = 'Color Visual'
+    
+    def acciones_rapidas(self, obj):
+        return format_html(
+            '<div style="display: flex; gap: 5px;">'
+            '<a href="{}" class="button" title="Usar en variación" style="padding: 3px 8px; background: #28a745; color: white; border-radius: 3px; text-decoration: none;">➕</a>'
+            '</div>',
+            f'/admin/productos/variacion/add/?color={obj.id}',
+        )
+    acciones_rapidas.short_description = 'Acciones'
+    
+    actions = ['crear_colores_comunes']
+    
+    @admin.action(description="✨ Crear colores comunes predeterminados")
+    def crear_colores_comunes(self, request, queryset):
+        from .models import crear_colores_predeterminados
+        resultado = crear_colores_predeterminados()
+        self.message_user(request, resultado)
+
+# =====================================================
+# ADMIN: TALLA
+# =====================================================
+
+@admin.register(Talla)
+class TallaAdmin(admin.ModelAdmin):
+    list_display = ('nombre', 'variaciones_count')
+    search_fields = ('nombre',)
+    
+    def variaciones_count(self, obj):
+        return obj.variacion_set.count()
+    variaciones_count.short_description = 'En variaciones'
+
+# =====================================================
+# ADMIN: DESCUENTO
+# =====================================================
+
+@admin.register(Descuento)
+class DescuentoAdmin(admin.ModelAdmin):
+    list_display = ('nombre', 'tipo_display', 'valor_display', 'activo_display', 'fecha_vigencia')
+    list_filter = ('activo', 'tipo')
+    search_fields = ('nombre',)
+    
+    def tipo_display(self, obj):
+        if obj.tipo == 'PORCENTAJE':
+            return format_html('<span style="color: #2196F3;">📊 Porcentaje</span>')
+        return format_html('<span style="color: #4CAF50;">💰 Valor Fijo</span>')
+    tipo_display.short_description = 'Tipo'
+    
+    def valor_display(self, obj):
+        if obj.tipo == 'PORCENTAJE':
+            return f"{obj.valor}%"
+        return f"${float(obj.valor):,.0f}"
+    valor_display.short_description = 'Valor'
+    
+    def activo_display(self, obj):
+        if obj.esta_activo():
+            return format_html('<span style="color: green;">✓ Vigente</span>')
+        return format_html('<span style="color: #ff9800;">⚠️ No vigente</span>')
+    activo_display.short_description = 'Estado'
+    
+    def fecha_vigencia(self, obj):
+        if obj.fecha_fin:
+            return obj.fecha_fin.strftime('%d/%m/%Y')
+        return "Sin límite"
+    fecha_vigencia.short_description = 'Válido hasta'
+
+# =====================================================
+# ADMIN: PRODUCTO
+# =====================================================
+
+@admin.register(Producto)
+class ProductoAdmin(admin.ModelAdmin):
+    list_display = ('nombre', 'categoria', 'etiquetas_display', 'variaciones_count', 'activo_display')
+    list_filter = ('activo', 'categoria', 'es_destacado')
+    search_fields = ('nombre', 'descripcion')
+    inlines = [ImagenProductoInline]
+    
+    readonly_fields = ('fecha_creacion', 'fecha_actualizacion')
+    
+    fieldsets = (
+        ('Información básica', {
+            'fields': ('nombre', 'descripcion', 'categoria', 'activo')
+        }),
+        ('⭐ Visibilidad', {
+            'fields': ('es_destacado',),
+            'description': '''
+                <div style="background: #fff3cd; padding: 10px; border-radius: 5px; margin: 10px 0; border-left: 4px solid #ffc107;">
+                <strong>💡 Destacado:</strong> Activa esta casilla para que el producto aparezca en la sección de destacados de la tienda.<br>
+                <strong>Nuevo / Actualizado:</strong> Estas etiquetas se asignan automáticamente según las fechas.
+                </div>
+            '''
+        }),
+        ('📝 Auditoría', {
+            'fields': ('fecha_creacion', 'fecha_actualizacion'),
+            'classes': ('collapse',),
+        }),
+    )
+    
+    # --- Display methods ---
+    
+    def etiquetas_display(self, obj):
+        etiquetas = []
+        if obj.es_nuevo:
+            etiquetas.append(
+                '<span style="padding: 3px 8px; background: #28a745; color: white; border-radius: 12px; font-size: 11px; font-weight: bold;">🆕 Nuevo</span>'
+            )
+        if obj.es_actualizado:
+            etiquetas.append(
+                '<span style="padding: 3px 8px; background: #2196F3; color: white; border-radius: 12px; font-size: 11px; font-weight: bold;">🔄 Actualizado</span>'
+            )
+        if obj.es_destacado:
+            etiquetas.append(
+                '<span style="padding: 3px 8px; background: #FF9800; color: white; border-radius: 12px; font-size: 11px; font-weight: bold;">⭐ Destacado</span>'
+            )
+        if not etiquetas:
+            return format_html('<span style="color: #999; font-size: 12px;">Sin etiquetas</span>')
+        return format_html(' '.join(etiquetas))
+    etiquetas_display.short_description = 'Etiquetas'
+    
+    def variaciones_count(self, obj):
+        count = obj.variaciones.count() if hasattr(obj, 'variaciones') else 0
+        url = reverse('admin:productos_variacion_changelist') + f'?producto__id={obj.id}'
+        if count == 0:
+            return format_html(
+                '<span style="color: #999;">0</span> '
+                '<a href="{}" style="margin-left: 10px; font-size: 12px; padding: 2px 8px; background: #28a745; color: white; text-decoration: none; border-radius: 3px;">'
+                '➕ Crear primera variación</a>',
+                reverse('admin:productos_variacion_add') + f'?producto={obj.id}'
+            )
+        return format_html(
+            '<a href="{}" style="font-weight: bold;">📦 {} variaciones</a>',
+            url, count
+        )
+    variaciones_count.short_description = 'Variaciones'
+    
+    def activo_display(self, obj):
+        if obj.activo:
+            return format_html('<span style="color: green;">✓ Activo</span>')
+        return format_html('<span style="color: red;">✗ Inactivo</span>')
+    activo_display.short_description = 'Estado'
+    
+    # --- Acciones masivas ---
+    
+    actions = ['activar_productos', 'desactivar_productos', 'destacar_productos', 'quitar_destacado']
+    
+    @admin.action(description="✅ Activar productos seleccionados")
+    def activar_productos(self, request, queryset):
+        updated = queryset.update(activo=True)
+        self.message_user(request, f"{updated} productos activados.")
+    
+    @admin.action(description="❌ Desactivar productos seleccionados")
+    def desactivar_productos(self, request, queryset):
+        updated = queryset.update(activo=False)
+        self.message_user(request, f"{updated} productos desactivados.")
+    
+    @admin.action(description="⭐ Destacar productos seleccionados")
+    def destacar_productos(self, request, queryset):
+        updated = queryset.update(es_destacado=True)
+        self.message_user(request, f"{updated} productos destacados.")
+    
+    @admin.action(description="➖ Quitar destacado de productos seleccionados")
+    def quitar_destacado(self, request, queryset):
+        updated = queryset.update(es_destacado=False)
+        self.message_user(request, f"{updated} productos ya no son destacados.")
+
+# =====================================================
+# ADMIN: IMAGEN PRODUCTO
+# =====================================================
+
+@admin.register(ImagenProducto)
+class ImagenProductoAdmin(admin.ModelAdmin):
+    list_display = ('producto', 'imagen_preview', 'principal_display')
+    list_filter = ('principal', 'producto__categoria')
+    search_fields = ('producto__nombre',)
+    list_per_page = 20
+    
+    def imagen_preview(self, obj):
+        if obj.imagen and hasattr(obj.imagen, 'url'):
+            return format_html(
+                '<img src="{}" style="max-height: 60px; max-width: 80px; border-radius: 4px; border: 1px solid #ddd;" />',
+                obj.imagen.url
+            )
+        return "📷 Sin imagen"
+    imagen_preview.short_description = 'Vista previa'
+    
+    def principal_display(self, obj):
+        if obj.principal:
+            return format_html('<span style="color: green; font-weight: bold;">✓ Principal</span>')
+        return format_html('<span style="color: #666;">Secundaria</span>')
+    principal_display.short_description = 'Tipo'
+
+# =====================================================
+# ADMIN: VARIACION
+# =====================================================
+
+@admin.register(Variacion)
+class VariacionAdmin(admin.ModelAdmin):
+    form = VariacionForm
+    
+    list_display = (
+        'producto', 
+        'color_con_muestra', 
+        'talla', 
+        'precio_compra_display',
+        'costo_fijo_display',
+        'costo_total_display',
+        'precio_final_calculado_display',
+        'stock_display',
+        'margen_real_display'
+    )
+    list_filter = ('producto__categoria', 'color', 'talla', 'descuento_aplicado')
+    search_fields = ('producto__nombre', 'color__nombre', 'talla__nombre')
+    list_select_related = ('producto', 'color', 'talla', 'descuento_aplicado')
+    
+    readonly_fields = (
+        'costo_total_display',
+        'precio_venta_sin_iva',
+        'precio_final',
+        'fecha_creacion', 
+        'fecha_actualizacion',
+        'ganancia_monto_display',
+        'precio_venta_base_display',
+        'descuento_monto_display',
+        'subtotal_display',
+        'iva_monto_display',
+        'precio_final_calculado_display',
+        'margen_real_porcentaje_display',
+        'markup_real_porcentaje_display',
+        'desglose_completo_html'
+    )
+    
+    fieldsets = (
+        ('Información básica', {
+            'fields': ('producto', 'color', 'talla', 'stock')
+        }),
+        ('💰 Costos Base', {
+            'fields': (
+                'precio_compra',
+                'costo_fijo_unitario',
+            ),
+            'description': '''
+                <div style="background: #fff3cd; padding: 10px; border-radius: 5px; margin: 10px 0; border-left: 4px solid #ffc107;">
+                <strong>📦 Costos:</strong><br>
+                • <strong>Precio de Compra</strong>: Costo del producto al proveedor<br>
+                • <strong>Costos Fijos Unitarios</strong>: Empaque, etiquetas, logística, etc.<br>
+                • <strong>Costo Total</strong> = Precio Compra + Costos Fijos
+                </div>
+            '''
+        }),
+        ('📊 Configuración de Precios', {
+            'fields': (
+                'porcentaje_ganancia',
+                'iva_porcentaje',
+                'descuento_aplicado',
+            ),
+            'description': '''
+                <div style="background: #e8f4fd; padding: 10px; border-radius: 5px; margin: 10px 0; border-left: 4px solid #2196F3;">
+                <strong>💡 CÁLCULO DE PRECIOS:</strong><br>
+                • <strong>Costo Total</strong> = Precio compra + Costos fijos<br>
+                • <strong>% Ganancia (MARGEN)</strong>: % del precio final que será ganancia<br>
+                • <strong>Fórmula</strong>: Precio = Costo Total / (1 - MARGEN/100)<br>
+                <br>
+                <strong>Ejemplo:</strong> Costo Total $70.000, MARGEN 30%<br>
+                → Precio = $70.000 / (1 - 0.30) = $70.000 / 0.70 = $100.000<br>
+                → Ganancia real = $100.000 - $70.000 = $30.000 (30% del precio)
+                </div>
+            '''
+        }),
+        ('🧮 Costos y Resultados Calculados (SOLO LECTURA)', {
+            'fields': (
+                'costo_total_display',
+                'ganancia_monto_display',
+                'precio_venta_base_display',
+                'precio_venta_sin_iva',
+                'precio_final',
+            ),
+            'classes': ('collapse',),
+        }),
+        ('💰 Análisis de Rentabilidad', {
+            'fields': (
+                'descuento_monto_display',
+                'subtotal_display',
+                'iva_monto_display',
+                'precio_final_calculado_display',
+                'margen_real_porcentaje_display',
+                'markup_real_porcentaje_display',
+            ),
+            'classes': ('collapse',),
+        }),
+        ('📋 Desglose Completo', {
+            'fields': ('desglose_completo_html',),
+            'classes': ('collapse',),
+            'description': 'Detalle completo del cálculo de precios paso a paso'
+        }),
+        ('📝 Auditoría', {
+            'fields': ('fecha_creacion', 'fecha_actualizacion'),
+            'classes': ('collapse',),
+        }),
+    )
+    
+    # --- Display para lista ---
+    
+    def color_con_muestra(self, obj):
+        if obj.color and obj.color.codigo_hex:
+            return format_html(
+                '<div style="display: flex; align-items: center; gap: 8px;">'
+                '<div style="'
+                'width: 20px; '
+                'height: 20px; '
+                'background-color: {}; '
+                'border: 1px solid #666; '
+                'border-radius: 3px;'
+                '"></div>'
+                '<span>{}</span>'
+                '</div>',
+                obj.color.codigo_hex,
+                obj.color.nombre
+            )
+        return obj.color.nombre if obj.color else "Sin color"
+    color_con_muestra.short_description = 'Color'
+    
+    def precio_compra_display(self, obj):
+        try:
+            return f"${float(obj.precio_compra):,.0f}"
+        except:
+            return "$0"
+    precio_compra_display.short_description = 'Compra'
+    
+    def costo_fijo_display(self, obj):
+        try:
+            return f"${float(obj.costo_fijo_unitario):,.0f}"
+        except:
+            return "$0"
+    costo_fijo_display.short_description = 'C. Fijos'
+    
+    def costo_total_display(self, obj):
+        try:
+            return f"${float(obj.costo_total):,.0f}"
+        except:
+            return "$0"
+    costo_total_display.short_description = 'Costo Total'
+    
+    def precio_final_calculado_display(self, obj):
+        try:
+            precio = obj.precio_final_calculado if hasattr(obj, 'precio_final_calculado') else obj.precio_final
+            return f"${float(precio):,.0f}"
+        except:
+            return "$0"
+    precio_final_calculado_display.short_description = 'P. Final'
+    
+    def stock_display(self, obj):
+        try:
+            stock = obj.stock if obj.stock is not None else 0
+            color = 'green' if stock > 10 else 'orange' if stock > 0 else 'red'
+            return format_html(
+                '<span style="color: {}; font-weight: bold;">{}</span>',
+                color, stock
+            )
+        except:
+            return format_html('<span style="color: gray;">0</span>')
+    stock_display.short_description = 'Stock'
+    
+    def margen_real_display(self, obj):
+        try:
+            margen = obj.margen_real_porcentaje if hasattr(obj, 'margen_real_porcentaje') else 0
+            margen_num = float(margen)
+            color = 'green' if margen_num > 20 else 'orange' if margen_num > 5 else 'red'
+            return format_html(
+                '<span style="color: {}; font-weight: bold;">{:.1f}%</span>',
+                color, margen_num
+            )
+        except:
+            return format_html('<span style="color: gray;">N/A</span>')
+    margen_real_display.short_description = 'Margen'
+    
+    # --- Display para fieldsets ---
+    
+    def ganancia_monto_display(self, obj):
+        try:
+            ganancia = obj.ganancia_monto if hasattr(obj, 'ganancia_monto') else Decimal('0.00')
+            return f"${float(ganancia):,.0f}"
+        except:
+            return "$0"
+    ganancia_monto_display.short_description = 'Ganancia (MARKUP sobre costo)'
+    
+    def precio_venta_base_display(self, obj):
+        try:
+            precio_base = obj.precio_venta_base if hasattr(obj, 'precio_venta_base') else obj.precio_venta_sin_iva
+            return f"${float(precio_base):,.0f}"
+        except:
+            return "$0"
+    precio_venta_base_display.short_description = 'Precio Base (antes de descuento)'
+    
+    def descuento_monto_display(self, obj):
+        try:
+            descuento = obj.descuento_monto if hasattr(obj, 'descuento_monto') else Decimal('0.00')
+            if float(descuento) > 0:
+                return format_html(
+                    '<span style="color: green;">-${:,.0f}</span>',
+                    float(descuento)
+                )
+            return "$0"
+        except:
+            return "$0"
+    descuento_monto_display.short_description = 'Descuento Aplicado'
+    
+    def subtotal_display(self, obj):
+        try:
+            subtotal = obj.subtotal if hasattr(obj, 'subtotal') else Decimal('0.00')
+            return f"${float(subtotal):,.0f}"
+        except:
+            return "$0"
+    subtotal_display.short_description = 'Subtotal (Base para IVA)'
+    
+    def iva_monto_display(self, obj):
+        try:
+            iva = obj.iva_monto if hasattr(obj, 'iva_monto') else Decimal('0.00')
+            return f"${float(iva):,.0f}"
+        except:
+            return "$0"
+    iva_monto_display.short_description = 'IVA'
+    
+    def margen_real_porcentaje_display(self, obj):
+        try:
+            margen = obj.margen_real_porcentaje if hasattr(obj, 'margen_real_porcentaje') else Decimal('0.00')
+            margen_num = float(margen)
+            color = 'green' if margen_num > 20 else 'orange' if margen_num > 5 else 'red'
+            return format_html(
+                '<span style="color: {}; font-weight: bold;">{:.2f}%</span>',
+                color, margen_num
+            )
+        except:
+            return format_html('<span style="color: gray;">0.00%</span>')
+    margen_real_porcentaje_display.short_description = 'Margen Real (ganancia/precio final)'
+    
+    def markup_real_porcentaje_display(self, obj):
+        try:
+            markup = obj.markup_real_porcentaje if hasattr(obj, 'markup_real_porcentaje') else Decimal('0.00')
+            markup_num = float(markup)
+            color = 'green' if markup_num > 30 else 'orange' if markup_num > 10 else 'red'
+            return format_html(
+                '<span style="color: {}; font-weight: bold;">{:.2f}%</span>',
+                color, markup_num
+            )
+        except:
+            return format_html('<span style="color: gray;">0.00%</span>')
+    markup_real_porcentaje_display.short_description = 'MARKUP Real (ganancia/costo)'
+    
+    def desglose_completo_html(self, obj):
+        try:
+            if not hasattr(obj, 'desglose_completo'):
+                return format_html(
+                    '<div style="color: #d32f2f; padding: 15px; background: #ffebee; border-radius: 5px;">'
+                    '⚠️ Desglose no disponible.'
+                    '</div>'
+                )
+            
+            desglose = obj.desglose_completo
+            
+            def get_val(key, default=0):
+                val = desglose.get(key, default)
+                try:
+                    return float(val) if not isinstance(val, float) else val
+                except:
+                    return float(default)
+            
+            precio_compra = get_val('precio_compra')
+            costo_fijo = get_val('costo_fijo_unitario', 0)
+            costo_total = get_val('costo_total', precio_compra + costo_fijo)
+            porcentaje_ganancia = get_val('porcentaje_ganancia')
+            ganancia_monto = get_val('ganancia_monto')
+            precio_sin_iva = get_val('precio_sin_iva')
+            descuento_monto = get_val('descuento_monto')
+            descuento_aplicado = desglose.get('descuento_aplicado')
+            subtotal = get_val('subtotal')
+            iva_porcentaje = get_val('iva_porcentaje')
+            iva_monto = get_val('iva_monto')
+            precio_final = get_val('precio_final')
+            margen_real = get_val('margen_real_porcentaje')
+            markup_real = get_val('markup_real_porcentaje', 0)
+            
+            filas = [("💵 Precio Compra", f"${precio_compra:,.0f}")]
+            
+            if costo_fijo > 0:
+                filas.append(("📦 + Costos Fijos Unitarios", f"${costo_fijo:,.0f}"))
+                filas.append(("<strong>= Costo Total</strong>", f"<strong>${costo_total:,.0f}</strong>"))
+            
+            filas.extend([
+                (f"📈 + Ganancia MARGEN ({porcentaje_ganancia:.1f}%)", f"${ganancia_monto:,.0f}"),
+                ("<strong>= Precio sin IVA</strong>", f"<strong>${precio_sin_iva:,.0f}</strong>"),
+            ])
+            
+            if descuento_monto > 0:
+                desc_text = f"🎁 - Descuento: {descuento_aplicado}" if descuento_aplicado else "🎁 - Descuento"
+                filas.append((desc_text, f"<span style='color: #d32f2f;'>-${descuento_monto:,.0f}</span>"))
+                filas.append(("<strong>= Subtotal (Base para IVA)</strong>", f"<strong>${subtotal:,.0f}</strong>"))
+            
+            filas.extend([
+                (f"🧾 + IVA ({iva_porcentaje:.1f}%)", f"${iva_monto:,.0f}"),
+                ("<strong style='font-size: 1.1em; color: #2196F3;'>💰 PRECIO FINAL AL CLIENTE</strong>", 
+                 f"<strong style='font-size: 1.1em; color: #2196F3;'>${precio_final:,.0f}</strong>"),
+                ("", ""),
+                ("<em>📊 Margen Real (ganancia/precio final)</em>", f"<em>{margen_real:.2f}%</em>"),
+                ("<em>📈 MARKUP Real (ganancia/costo)</em>", f"<em>{markup_real:.2f}%</em>"),
+            ])
+            
+            tabla_html = ""
+            for label, valor in filas:
+                if label == "":
+                    tabla_html += '<tr><td colspan="2" style="padding: 5px;"></td></tr>'
+                else:
+                    tabla_html += f'''
+                    <tr>
+                        <td style="padding: 8px 0; border-bottom: 1px solid #eee;">{label}</td>
+                        <td style="padding: 8px 0; border-bottom: 1px solid #eee; text-align: right;">{valor}</td>
+                    </tr>'''
+            
+            html = f'''
+            <div style="background: #f8f9fa; padding: 20px; border-radius: 8px;">
+                <h3 style="margin-top: 0; color: #333; border-bottom: 2px solid #4CAF50; padding-bottom: 10px;">
+                    📊 DESGLOSE COMPLETO DE PRECIOS
+                </h3>
+                <table style="width: 100%; font-size: 14px;">{tabla_html}</table>
+                <div style="margin-top: 15px; padding: 10px; background: #e8f5e9; border-radius: 5px; font-size: 12px; color: #2e7d32;">
+                    ✅ <strong>Orden fiscal correcto:</strong> Costo Total → Precio Base → Descuento → Subtotal → IVA → Precio Final
+                </div>
+            </div>'''
+            
+            return format_html(html)
+            
+        except Exception as e:
+            import traceback
+            return format_html(
+                '<div style="color: #d32f2f; padding: 15px; background: #ffebee; border-radius: 5px;">'
+                '<strong>⚠️ Error en desglose:</strong><br>'
+                '<code style="font-size: 11px;">{}</code>'
+                '</div>',
+                traceback.format_exc()
+            )
+    desglose_completo_html.short_description = 'Desglose Completo'
+
+# =====================================================
+# ADMIN: VENTA
+# =====================================================
+
+@admin.register(Venta)
+class VentaAdmin(admin.ModelAdmin):
+    inlines = [DetalleVentaInline]
+    
+    list_display = (
+        'numero_venta',
+        'nombre_cliente',
+        'vendedor',
+        'fecha_venta_display',
+        'estado_display',
+        'tipo_envio',
+        'total_venta_display',
+    )
+    list_filter = ('estado', 'tipo_envio', 'fecha_venta')
+    search_fields = ('nombre_cliente', 'contacto_cliente', 'vendedor__username')
+    list_per_page = 30
+    
+    readonly_fields = (
+        'subtotal_display',
+        'total_iva_display',
+        'total_venta_display',
+        'fecha_creacion',
+        'fecha_actualizacion',
+    )
+    
+    fieldsets = (
+        ('👤 Datos del Cliente', {
+            'fields': ('nombre_cliente', 'contacto_cliente'),
+        }),
+        ('📋 Datos de la Venta', {
+            'fields': ('fecha_venta', 'vendedor', 'estado', 'tipo_envio'),
+        }),
+        ('💰 Totales (Solo Lectura)', {
+            'fields': ('subtotal_display', 'total_iva_display', 'total_venta_display'),
+        }),
+        ('📝 Notas', {
+            'fields': ('notas',),
+            'classes': ('collapse',),
+        }),
+        ('📝 Auditoría', {
+            'fields': ('fecha_creacion', 'fecha_actualizacion'),
+            'classes': ('collapse',),
+        }),
+    )
+    
+    # --- Display para lista ---
+    
+    def numero_venta(self, obj):
+        return format_html('<strong style="color: #2196F3;">#{}</strong>', obj.pk)
+    numero_venta.short_description = 'Venta'
+    
+    def fecha_venta_display(self, obj):
+        return obj.fecha_venta.strftime('%d/%m/%Y %H:%M')
+    fecha_venta_display.short_description = 'Fecha'
+    
+    def estado_display(self, obj):
+        colores = {
+            'PENDIENTE': ('#FF9800', '⏳'),
+            'CONFIRMADA': ('#2196F3', '✓'),
+            'ENVIADA': ('#9C27B0', '🚚'),
+            'ENTREGADA': ('#4CAF50', '✅'),
+            'CANCELADA': ('#F44336', '❌'),
+        }
+        color, icono = colores.get(obj.estado, ('#999', '•'))
+        return format_html(
+            '<span style="color: {}; font-weight: bold;">{} {}</span>',
+            color, icono, obj.get_estado_display()
+        )
+    estado_display.short_description = 'Estado'
+    
+    def total_venta_display(self, obj):
+        total = f"${float(obj.total_venta):,.0f}"
+        return format_html(
+            '<strong style="color: #2196F3; font-size: 1.1em;">{}</strong>',
+            total
+        )
+    total_venta_display.short_description = 'Total'
+    
+    # --- Display para fieldsets ---
+    
+    def subtotal_display(self, obj):
+        return f"${float(obj.subtotal):,.0f}"
+    subtotal_display.short_description = 'Subtotal (sin IVA)'
+    
+    def total_iva_display(self, obj):
+        return f"${float(obj.total_iva):,.0f}"
+    total_iva_display.short_description = 'Total IVA'
+    
+    # --- Guardar automáticamente con vendedor ---
+    
+    def save_model(self, request, obj, form, change):
+        if not change:
+            obj.vendedor = request.user
+        super().save_model(request, obj, form, change)
+    
+    def save_related(self, request, form, formsets, change):
+        super().save_related(request, form, formsets, change)
+        form.instance.calcular_totales()
+        form.instance.save()
+
+# =====================================================
+# ADMIN: HISTORIAL DE PRECIOS
+# =====================================================
+
+@admin.register(HistorialPrecio)
+class HistorialPrecioAdmin(admin.ModelAdmin):
+    list_display = ('variacion_info', 'tipo_cambio_display', 'precios_cambio', 'fecha_cambio', 'usuario')
+    list_filter = ('tipo_cambio', 'fecha_cambio')
+    search_fields = ('variacion__producto__nombre', 'razon_cambio', 'usuario__username')
+    readonly_fields = ('fecha_cambio', 'usuario')
+    list_per_page = 50
+    
+    def variacion_info(self, obj):
+        if obj.variacion:
+            return f"{obj.variacion.producto.nombre} - {obj.variacion.color.nombre} - {obj.variacion.talla.nombre}"
+        return "Variación eliminada"
+    variacion_info.short_description = 'Variación'
+    
+    def tipo_cambio_display(self, obj):
+        colores = {
+            'compra': '#2196F3',
+            'venta': '#4CAF50',
+            'ganancia': '#FF9800',
+            'iva': '#9C27B0',
+            'descuento': '#F44336'
+        }
+        color = colores.get(obj.tipo_cambio, '#666')
+        return format_html(
+            '<span style="color: {}; font-weight: bold;">{}</span>',
+            color, obj.get_tipo_cambio_display()
+        )
+    tipo_cambio_display.short_description = 'Tipo'
+    
+    def precios_cambio(self, obj):
+        if obj.tipo_cambio == 'compra':
+            ant = obj.precio_compra_anterior or 0
+            nuevo = obj.precio_compra_nuevo or 0
+            return format_html(
+                '${:,.0f} → <strong>${:,.0f}</strong>',
+                float(ant), float(nuevo)
+            )
+        elif obj.tipo_cambio == 'venta':
+            ant = obj.precio_venta_anterior or 0
+            nuevo = obj.precio_venta_nuevo or 0
+            return format_html(
+                '${:,.0f} → <strong>${:,.0f}</strong>',
+                float(ant), float(nuevo)
+            )
+        return "Varios cambios"
+    precios_cambio.short_description = 'Cambios'
+    
+    def get_queryset(self, request):
+        return super().get_queryset(request).select_related(
+            'variacion__producto', 'variacion__color', 'variacion__talla', 'usuario'
+        )
+
+# =====================================================
+# ADMIN: CONFIGURACIÓN DEL SISTEMA
+# =====================================================
+
+@admin.register(ConfiguracionSistema)
+class ConfiguracionSistemaAdmin(admin.ModelAdmin):
+    list_display = ('margen_default', 'iva_porcentaje_display', 'unidad_redondeo', 'actualizado')
+    
+    def iva_porcentaje_display(self, obj):
+        return f"{obj.iva_porcentaje}%"
+    iva_porcentaje_display.short_description = 'IVA %'
+    
+    def actualizado(self, obj):
+        return obj.fecha_actualizacion.strftime('%d/%m/%Y %H:%M') if obj.fecha_actualizacion else ""
+    actualizado.short_description = 'Actualizado'
+    
+    def has_add_permission(self, request):
+        return not ConfiguracionSistema.objects.exists()
+
+# =====================================================
+# CONFIGURACIÓN DEL SITIO ADMIN
+# =====================================================
+
+admin.site.site_header = "Administración de Productos"
+admin.site.site_title = "Sistema de Productos"
+admin.site.index_title = "Panel de Administración"

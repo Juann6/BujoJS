@@ -1,0 +1,298 @@
+from django.db import models
+from django.core.validators import MinValueValidator
+from decimal import Decimal, ROUND_HALF_UP
+from .producto import Producto
+from .color import Color
+from .talla import Talla
+from .descuento import Descuento
+
+class Variacion(models.Model):
+    # ========== RELACIONES BÁSICAS ==========
+    producto = models.ForeignKey(
+        Producto,
+        on_delete=models.CASCADE,
+        related_name="variaciones"
+    )
+    color = models.ForeignKey(Color, on_delete=models.PROTECT)
+    talla = models.ForeignKey(Talla, on_delete=models.PROTECT)
+    
+    # ========== CAMPOS DE ENTRADA (EDITABLES) ==========
+    stock = models.PositiveBigIntegerField(default=0)
+    
+    # Costos Fijos
+    costo_fijo_unitario = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        default=Decimal('0.00'),
+        help_text="Costos fijos por unidad (empaque, etiquetas, logística, etc.)"
+    )
+    
+    # PRECIO BASE
+    precio_compra = models.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        default=Decimal('0.00'),
+        validators=[MinValueValidator(Decimal('0.00'))],
+        help_text="Costo de compra al proveedor"
+    )
+    
+    # GANANCIA (CONFIGURABLE) - MARGEN
+    porcentaje_ganancia = models.DecimalField(
+        max_digits=5,
+        decimal_places=2,
+        default=Decimal('30.00'),
+        validators=[MinValueValidator(Decimal('0.00'))],
+        help_text="MARGEN deseado: % del precio final que será ganancia (ej: 30 para 30% de margen)"
+    )
+    
+    # IMPUESTOS
+    iva_porcentaje = models.DecimalField(
+        max_digits=5,
+        decimal_places=2,
+        default=Decimal('19.00'),
+        validators=[MinValueValidator(Decimal('0.00'))],
+        help_text="Porcentaje de IVA (ej: 19 para 19%)"
+    )
+    
+    # DESCUENTO
+    descuento_aplicado = models.ForeignKey(
+        Descuento,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        help_text="Descuento opcional a aplicar"
+    )
+    
+    # ========== CAMPOS CALCULADOS (AUTO) ==========
+    precio_venta_sin_iva = models.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        default=Decimal('0.00'),
+        editable=False,
+        help_text="Calculado: precio_compra + ganancia"
+    )
+    
+    precio_final = models.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        default=Decimal('0.00'),
+        editable=False,
+        help_text="Calculado: (precio_venta_sin_iva - descuento) + IVA"
+    )
+    
+    # ========== AUDITORÍA ==========
+    fecha_creacion = models.DateTimeField(auto_now_add=True)
+    fecha_actualizacion = models.DateTimeField(auto_now=True)
+    
+    class Meta:
+        unique_together = ('producto', 'color', 'talla')
+        verbose_name = "Variación"
+        verbose_name_plural = "Variaciones"
+    
+    # ========== MÉTODOS AUXILIARES ==========
+    
+    def _redondear(self, valor):
+        """Redondeo consistente"""
+        return valor.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+    
+    def _obtener_valor_descuento(self):
+        """Obtiene valor del descuento como Decimal seguro"""
+        if not self.descuento_aplicado or not self.descuento_aplicado.esta_activo():
+            return Decimal('0.00')
+        
+        try:
+            valor = self.descuento_aplicado.valor
+            if isinstance(valor, (int, float, str)):
+                return Decimal(str(valor))
+            return valor
+        except:
+            return Decimal('0.00')
+    
+    # ========== PROPIEDADES PRINCIPALES (FUENTE ÚNICA) ==========
+    
+    @property
+    def costo_total(self):
+        """Costo total = precio compra + costos fijos"""
+        return (self.precio_compra or Decimal('0.00')) + (self.costo_fijo_unitario or Decimal('0.00'))
+    
+    @property
+    def ganancia_monto(self):
+        """Ganancia calculada con MARGEN sobre costo total"""
+        try:
+            if self.porcentaje_ganancia >= 100:
+                return Decimal('0.00')  # Margen no puede ser 100% o más
+            
+            # Cálculo: ganancia = costo_total * margen / (1 - margen)
+            margen_decimal = self.porcentaje_ganancia / Decimal('100')
+            ganancia = self.costo_total * margen_decimal / (Decimal('1') - margen_decimal)
+            return self._redondear(ganancia)
+        except:
+            return Decimal('0.00')
+    
+    @property
+    def precio_venta_base(self):
+        """Precio calculado con MARGEN sobre costo total"""
+        try:
+            if self.porcentaje_ganancia >= 100:
+                return Decimal('0.00')  # Margen no puede ser 100% o más
+            
+            # Precio = Costo Total / (1 - MARGEN)
+            margen_decimal = self.porcentaje_ganancia / Decimal('100')
+            precio = self.costo_total / (Decimal('1') - margen_decimal)
+            return self._redondear(precio)
+        except:
+            return Decimal('0.00')
+    
+    @property
+    def descuento_monto(self):
+        """Monto del descuento aplicado"""
+        if not self.descuento_aplicado or not self.descuento_aplicado.esta_activo():
+            return Decimal('0.00')
+        
+        valor_descuento = self._obtener_valor_descuento()
+        precio_base = self.precio_venta_base
+        
+        if self.descuento_aplicado.tipo == 'PORCENTAJE':
+            return self._redondear(precio_base * (valor_descuento / Decimal('100')))
+        else:  # FIJO
+            return self._redondear(min(valor_descuento, precio_base))
+    
+    @property
+    def subtotal(self):
+        """Precio después de descuento, antes de IVA"""
+        try:
+            subtotal_val = self.precio_venta_base - self.descuento_monto
+            return self._redondear(max(subtotal_val, Decimal('0.00')))
+        except:
+            return Decimal('0.00')
+    
+    @property
+    def iva_monto(self):
+        """Monto de IVA sobre subtotal"""
+        try:
+            return self._redondear(
+                self.subtotal * (self.iva_porcentaje / Decimal('100'))
+            )
+        except:
+            return Decimal('0.00')
+    
+    @property
+    def precio_final_calculado(self):
+        """Precio final al cliente"""
+        try:
+            return self._redondear(self.subtotal + self.iva_monto)
+        except:
+            return Decimal('0.00')
+    
+    @property
+    def margen_real_porcentaje(self):
+        """MARGEN REAL: Qué porcentaje del precio final es ganancia"""
+        try:
+            if self.precio_final_calculado > Decimal('0.00') and self.costo_total > Decimal('0.00'):
+                ganancia_neta = self.precio_final_calculado - self.costo_total
+                return self._redondear(
+                    (ganancia_neta / self.precio_final_calculado) * Decimal('100')
+                )
+        except:
+            pass
+        return Decimal('0.00')
+    
+    @property
+    def markup_real_porcentaje(self):
+        """MARKUP REAL: Qué porcentaje sobre el costo es la ganancia"""
+        try:
+            if self.costo_total > Decimal('0.00'):
+                ganancia_neta = self.precio_final_calculado - self.costo_total
+                return self._redondear(
+                    (ganancia_neta / self.costo_total) * Decimal('100')
+                )
+        except:
+            pass
+        return Decimal('0.00')
+    
+    @property
+    def descuento_porcentaje(self):
+        """Porcentaje del descuento (si aplica)"""
+        if (self.descuento_aplicado and 
+            self.descuento_aplicado.esta_activo() and
+            self.descuento_aplicado.tipo == 'PORCENTAJE'):
+            return self._obtener_valor_descuento()
+        return Decimal('0.00')
+    
+    @property
+    def descuento_valor_fijo(self):
+        """Valor fijo del descuento (si aplica)"""
+        if (self.descuento_aplicado and 
+            self.descuento_aplicado.esta_activo() and
+            self.descuento_aplicado.tipo == 'FIJO'):
+            return self._obtener_valor_descuento()
+        return Decimal('0.00')
+    
+    # ========== DESGLOSE COMPLETO (USA PROPIEDADES) ==========
+    
+    @property
+    def desglose_completo(self):
+        """Diccionario con TODO el desglose - usa propiedades, no cálculos duplicados"""
+        return {
+            # 0. COSTOS
+            'precio_compra': self.precio_compra,
+            'costo_fijo_unitario': self.costo_fijo_unitario,
+            'costo_total': self.costo_total,
+            
+            # 1. GANANCIA (MARGEN)
+            'porcentaje_ganancia': self.porcentaje_ganancia,
+            'ganancia_monto': self.ganancia_monto,
+            
+            # 2. PRECIO SIN IVA
+            'precio_sin_iva': self.precio_venta_base,
+            
+            # 3. DESCUENTO
+            'descuento_aplicado': self.descuento_aplicado.nombre if self.descuento_aplicado else None,
+            'descuento_tipo': self.descuento_aplicado.tipo if self.descuento_aplicado else None,
+            'descuento_porcentaje': self.descuento_porcentaje,
+            'descuento_valor_fijo': self.descuento_valor_fijo,
+            'descuento_monto': self.descuento_monto,
+            
+            # 4. SUBTOTAL
+            'subtotal': self.subtotal,
+            
+            # 5. IVA
+            'iva_porcentaje': self.iva_porcentaje,
+            'iva_monto': self.iva_monto,
+            
+            # 6. PRECIO FINAL
+            'precio_final': self.precio_final_calculado,
+            
+            # 7. MARGEN REAL
+            'margen_real_porcentaje': self.margen_real_porcentaje,
+            
+            # 8. MARKUP REAL
+            'markup_real_porcentaje': self.markup_real_porcentaje,
+        }
+    
+    # ========== MÉTODOS DE ACCIÓN ==========
+    
+    def aplicar_porcentaje_ganancia(self, porcentaje):
+        """Aplica un porcentaje de ganancia específico (MARGEN)"""
+        self.porcentaje_ganancia = Decimal(str(porcentaje))
+        self.actualizar_precios()
+    
+    def aplicar_iva_porcentaje(self, porcentaje):
+        """Aplica un porcentaje de IVA específico"""
+        self.iva_porcentaje = Decimal(str(porcentaje))
+        self.actualizar_precios()
+    
+    def actualizar_precios(self):
+        """Actualiza los campos guardados basado en las propiedades"""
+        self.precio_venta_sin_iva = self.precio_venta_base
+        self.precio_final = self.precio_final_calculado
+    
+    # ========== SAVE Y MÉTODOS MÁGICOS ==========
+    
+    def save(self, *args, **kwargs):
+        """Sobrescribir save para actualizar precios automáticamente"""
+        self.actualizar_precios()
+        super().save(*args, **kwargs)
+    
+    def __str__(self):
+        return f"{self.producto.nombre} - {self.color.nombre} - {self.talla.nombre}"
