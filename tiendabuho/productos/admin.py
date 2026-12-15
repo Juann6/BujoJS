@@ -1,14 +1,18 @@
+from collections import defaultdict
 from django.contrib import admin
 from django import forms
+from django.core.exceptions import ValidationError
+from django.forms.models import BaseInlineFormSet
 from django.utils.html import format_html
 from django.urls import reverse
 from django.contrib.auth.models import User
 from decimal import Decimal
 from .models import (
-    Categoria, Descuento, Producto, Color, Talla, 
+    Categoria, Descuento, Producto, Color, Talla,
     Variacion, ImagenProducto, HistorialPrecio, ConfiguracionSistema,
     Venta, DetalleVenta
 )
+from .models.ventas import ESTADO_CANCELADA
 
 # =====================================================
 # FORMULARIOS PERSONALIZADOS
@@ -72,8 +76,71 @@ class ImagenProductoInline(admin.TabularInline):
     fields = ('imagen', 'principal')
     classes = ('collapse',)
 
+class DetalleVentaInlineFormSet(BaseInlineFormSet):
+    """
+    Valida el stock de TODAS las filas a la vez (sumando por variación y
+    teniendo en cuenta lo que ya estaba reservado), para que el stock
+    insuficiente se muestre como error del formulario y no como un error 500.
+    """
+
+    def clean(self):
+        super().clean()
+        if any(self.errors):
+            return
+
+        venta = self.instance
+        if venta.esta_cancelada:
+            return  # Una venta cancelada no reserva stock
+
+        estado_anterior = None
+        if venta.pk:
+            estado_anterior = (
+                Venta.objects.filter(pk=venta.pk)
+                .values_list('estado', flat=True)
+                .first()
+            )
+        # Si se está reactivando, el stock guardado ya fue devuelto
+        tenia_reservado = estado_anterior is not None and estado_anterior != ESTADO_CANCELADA
+
+        movimientos = defaultdict(int)
+        for form in self.forms:
+            if not getattr(form, 'cleaned_data', None):
+                continue  # Fila extra vacía
+            detalle = form.instance
+            if detalle.pk and tenia_reservado:
+                guardado = (
+                    DetalleVenta.objects.filter(pk=detalle.pk)
+                    .values('variacion_id', 'cantidad')
+                    .first()
+                )
+                if guardado:
+                    movimientos[guardado['variacion_id']] += guardado['cantidad']
+            if self.can_delete and self._should_delete_form(form):
+                continue
+            variacion = form.cleaned_data.get('variacion')
+            cantidad = form.cleaned_data.get('cantidad') or 0
+            if variacion:
+                movimientos[variacion.pk] -= cantidad
+
+        faltantes = {vid: -d for vid, d in movimientos.items() if d < 0}
+        if not faltantes:
+            return
+        variaciones = Variacion.objects.select_related(
+            'producto', 'color', 'talla'
+        ).in_bulk(faltantes.keys())
+        errores = [
+            f"Stock insuficiente para {variaciones[vid]}. "
+            f"Disponible: {variaciones[vid].stock}, Solicitado: {necesario}"
+            for vid, necesario in faltantes.items()
+            if variaciones[vid].stock < necesario
+        ]
+        if errores:
+            raise ValidationError(errores)
+
+
 class DetalleVentaInline(admin.TabularInline):
     model = DetalleVenta
+    formset = DetalleVentaInlineFormSet
     extra = 1
     fields = ('variacion', 'cantidad', 'precio_sin_iva', 'iva_monto', 'precio_final')
     readonly_fields = ('precio_sin_iva', 'iva_monto', 'precio_final')
@@ -581,7 +648,7 @@ class VariacionAdmin(admin.ModelAdmin):
             )
         except:
             return format_html('<span style="color: gray;">0.00%</span>')
-    margen_real_porcentaje_display.short_description = 'Margen Real (ganancia/precio final)'
+    margen_real_porcentaje_display.short_description = 'Margen Real (ganancia/precio sin IVA)'
     
     def markup_real_porcentaje_display(self, obj):
         try:
@@ -650,7 +717,7 @@ class VariacionAdmin(admin.ModelAdmin):
                 ("<strong style='font-size: 1.1em; color: #2196F3;'>💰 PRECIO FINAL AL CLIENTE</strong>", 
                  f"<strong style='font-size: 1.1em; color: #2196F3;'>${precio_final:,.0f}</strong>"),
                 ("", ""),
-                ("<em>📊 Margen Real (ganancia/precio final)</em>", f"<em>{margen_real:.2f}%</em>"),
+                ("<em>📊 Margen Real (ganancia/precio sin IVA)</em>", f"<em>{margen_real:.2f}%</em>"),
                 ("<em>📈 MARKUP Real (ganancia/costo)</em>", f"<em>{markup_real:.2f}%</em>"),
             ])
             
@@ -790,8 +857,7 @@ class VentaAdmin(admin.ModelAdmin):
     
     def save_related(self, request, form, formsets, change):
         super().save_related(request, form, formsets, change)
-        form.instance.calcular_totales()
-        form.instance.save()
+        form.instance.actualizar_totales()
 
 # =====================================================
 # ADMIN: HISTORIAL DE PRECIOS

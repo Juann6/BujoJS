@@ -1,5 +1,5 @@
 from django.db import models
-from django.core.validators import MinValueValidator
+from django.core.validators import MinValueValidator, MaxValueValidator
 from decimal import Decimal, ROUND_HALF_UP
 from .producto import Producto
 from .color import Color
@@ -24,6 +24,10 @@ class Variacion(models.Model):
         max_digits=10,
         decimal_places=2,
         default=Decimal('0.00'),
+        validators=[MinValueValidator(
+            Decimal('0.00'),
+            message="Los costos fijos no pueden ser negativos."
+        )],
         help_text="Costos fijos por unidad (empaque, etiquetas, logística, etc.)"
     )
     
@@ -41,8 +45,15 @@ class Variacion(models.Model):
         max_digits=5,
         decimal_places=2,
         default=Decimal('30.00'),
-        validators=[MinValueValidator(Decimal('0.00'))],
-        help_text="MARGEN deseado: % del precio final que será ganancia (ej: 30 para 30% de margen)"
+        validators=[
+            MinValueValidator(Decimal('0.00')),
+            # Con 2 decimales, <= 99.99 equivale a "menor que 100".
+            MaxValueValidator(
+                Decimal('99.99'),
+                message="El porcentaje de ganancia (margen) debe ser menor que 100."
+            ),
+        ],
+        help_text="MARGEN deseado: % del precio sin IVA que será ganancia (ej: 30 para 30% de margen)"
     )
     
     # IMPUESTOS
@@ -185,29 +196,31 @@ class Variacion(models.Model):
             return Decimal('0.00')
     
     @property
+    def ganancia_neta(self):
+        """
+        Ganancia real por unidad: lo que se cobra SIN IVA (ya con descuento)
+        menos el costo total. El IVA se le paga al Estado, no es ganancia.
+        """
+        return self._redondear(self.subtotal - self.costo_total)
+
+    @property
     def margen_real_porcentaje(self):
-        """MARGEN REAL: Qué porcentaje del precio final es ganancia"""
-        try:
-            if self.precio_final_calculado > Decimal('0.00') and self.costo_total > Decimal('0.00'):
-                ganancia_neta = self.precio_final_calculado - self.costo_total
-                return self._redondear(
-                    (ganancia_neta / self.precio_final_calculado) * Decimal('100')
-                )
-        except:
-            pass
+        """MARGEN REAL: qué porcentaje del precio sin IVA (con descuento) es ganancia"""
+        subtotal = self.subtotal
+        if subtotal > Decimal('0.00') and self.costo_total > Decimal('0.00'):
+            return self._redondear(
+                (self.ganancia_neta / subtotal) * Decimal('100')
+            )
         return Decimal('0.00')
-    
+
     @property
     def markup_real_porcentaje(self):
-        """MARKUP REAL: Qué porcentaje sobre el costo es la ganancia"""
-        try:
-            if self.costo_total > Decimal('0.00'):
-                ganancia_neta = self.precio_final_calculado - self.costo_total
-                return self._redondear(
-                    (ganancia_neta / self.costo_total) * Decimal('100')
-                )
-        except:
-            pass
+        """MARKUP REAL: qué porcentaje sobre el costo es la ganancia (sin IVA)"""
+        costo_total = self.costo_total
+        if costo_total > Decimal('0.00'):
+            return self._redondear(
+                (self.ganancia_neta / costo_total) * Decimal('100')
+            )
         return Decimal('0.00')
     
     @property
@@ -263,7 +276,8 @@ class Variacion(models.Model):
             # 6. PRECIO FINAL
             'precio_final': self.precio_final_calculado,
             
-            # 7. MARGEN REAL
+            # 7. GANANCIA NETA Y MARGEN REAL (sin IVA)
+            'ganancia_neta': self.ganancia_neta,
             'margen_real_porcentaje': self.margen_real_porcentaje,
             
             # 8. MARKUP REAL
