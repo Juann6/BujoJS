@@ -427,7 +427,11 @@ class VariacionAdmin(admin.ModelAdmin):
     list_filter = ('producto__categoria', 'color', 'talla', 'descuento_aplicado')
     search_fields = ('producto__nombre', 'color__nombre', 'talla__nombre')
     list_select_related = ('producto', 'color', 'talla', 'descuento_aplicado')
-    
+
+    def save_model(self, request, obj, form, change):
+        obj._usuario_cambio = request.user  # Queda en HistorialPrecio si cambia el precio
+        super().save_model(request, obj, form, change)
+
     readonly_fields = (
         'costo_total_display',
         'precio_venta_sin_iva',
@@ -709,7 +713,13 @@ class VariacionAdmin(admin.ModelAdmin):
             if descuento_monto > 0:
                 desc_text = f"🎁 - Descuento: {descuento_aplicado}" if descuento_aplicado else "🎁 - Descuento"
                 filas.append((desc_text, f"<span style='color: #d32f2f;'>-${descuento_monto:,.0f}</span>"))
-                filas.append(("<strong>= Subtotal (Base para IVA)</strong>", f"<strong>${subtotal:,.0f}</strong>"))
+
+            ajuste_redondeo = get_val('ajuste_redondeo')
+            if ajuste_redondeo:
+                filas.append(("🔄 Ajuste por redondear el precio final", f"{ajuste_redondeo:+,.2f}"))
+
+            if descuento_monto > 0 or ajuste_redondeo:
+                filas.append(("<strong>= Subtotal (Base para IVA)</strong>", f"<strong>${subtotal:,.2f}</strong>"))
             
             filas.extend([
                 (f"🧾 + IVA ({iva_porcentaje:.1f}%)", f"${iva_monto:,.0f}"),
@@ -852,11 +862,29 @@ class VentaAdmin(admin.ModelAdmin):
     def save_model(self, request, obj, form, change):
         if not change:
             obj.vendedor = request.user
+        # Al REACTIVAR una venta cancelada, primero se guardan los detalles
+        # (con la venta aún cancelada, sin mover stock) y al final se cambia
+        # el estado, para descontar las cantidades NUEVAS y no las anteriores.
+        # El formset ya validó que esas cantidades nuevas tienen stock.
+        if change and not obj.esta_cancelada:
+            estado_guardado = (
+                Venta.objects.filter(pk=obj.pk).values_list('estado', flat=True).first()
+            )
+            if estado_guardado == ESTADO_CANCELADA:
+                obj._estado_al_reactivar = obj.estado
+                obj.estado = ESTADO_CANCELADA
         super().save_model(request, obj, form, change)
-    
+
     def save_related(self, request, form, formsets, change):
         super().save_related(request, form, formsets, change)
-        form.instance.actualizar_totales()
+        venta = form.instance
+        estado_nuevo = getattr(venta, '_estado_al_reactivar', None)
+        if estado_nuevo:
+            del venta._estado_al_reactivar
+            venta.estado = estado_nuevo
+            venta.save()  # Venta.save descuenta el stock de los detalles ya guardados
+        else:
+            venta.actualizar_totales()
 
 # =====================================================
 # ADMIN: HISTORIAL DE PRECIOS

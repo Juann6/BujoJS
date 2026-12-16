@@ -1,3 +1,4 @@
+from django.core.exceptions import ValidationError
 from django.db import models
 from django.utils.timezone import now
 from decimal import Decimal
@@ -22,6 +23,16 @@ class Descuento(models.Model):
     fecha_inicio = models.DateTimeField(default=now)
     fecha_fin = models.DateTimeField(null=True, blank=True)
     activo = models.BooleanField(default=True)
+
+    def clean(self):
+        super().clean()
+        errores = {}
+        if self.tipo == 'PORCENTAJE' and self.valor is not None and self.valor > Decimal('100'):
+            errores['valor'] = "Un descuento porcentual no puede ser mayor que 100 %."
+        if self.fecha_inicio and self.fecha_fin and self.fecha_fin <= self.fecha_inicio:
+            errores['fecha_fin'] = "La fecha de fin debe ser posterior a la fecha de inicio."
+        if errores:
+            raise ValidationError(errores)
 
     def esta_activo(self):
         hoy = now()

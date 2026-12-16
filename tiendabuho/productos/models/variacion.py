@@ -1,10 +1,11 @@
-from django.db import models
+from django.db import models, transaction
 from django.core.validators import MinValueValidator, MaxValueValidator
 from decimal import Decimal, ROUND_HALF_UP
 from .producto import Producto
 from .color import Color
 from .talla import Talla
 from .descuento import Descuento
+from .configuracion import margen_por_defecto, iva_por_defecto, unidad_redondeo_actual
 
 class Variacion(models.Model):
     # ========== RELACIONES BÁSICAS ==========
@@ -44,7 +45,7 @@ class Variacion(models.Model):
     porcentaje_ganancia = models.DecimalField(
         max_digits=5,
         decimal_places=2,
-        default=Decimal('30.00'),
+        default=margen_por_defecto,  # ConfiguracionSistema.margen_default
         validators=[
             MinValueValidator(Decimal('0.00')),
             # Con 2 decimales, <= 99.99 equivale a "menor que 100".
@@ -60,7 +61,7 @@ class Variacion(models.Model):
     iva_porcentaje = models.DecimalField(
         max_digits=5,
         decimal_places=2,
-        default=Decimal('19.00'),
+        default=iva_por_defecto,  # ConfiguracionSistema.iva_porcentaje
         validators=[MinValueValidator(Decimal('0.00'))],
         help_text="Porcentaje de IVA (ej: 19 para 19%)"
     )
@@ -168,32 +169,60 @@ class Variacion(models.Model):
         else:  # FIJO
             return self._redondear(min(valor_descuento, precio_base))
     
+    def _unidad_redondeo(self):
+        """
+        Unidad de redondeo de ConfiguracionSistema. Se consulta una sola vez
+        por objeto; para listados se puede asignar antes `_cache_unidad_redondeo`.
+        """
+        if not hasattr(self, '_cache_unidad_redondeo'):
+            self._cache_unidad_redondeo = unidad_redondeo_actual()
+        return self._cache_unidad_redondeo
+
     @property
-    def subtotal(self):
-        """Precio después de descuento, antes de IVA"""
-        try:
-            subtotal_val = self.precio_venta_base - self.descuento_monto
-            return self._redondear(max(subtotal_val, Decimal('0.00')))
-        except:
-            return Decimal('0.00')
-    
+    def subtotal_sin_redondeo(self):
+        """Precio base menos descuento, antes de IVA y antes de redondear."""
+        return self._redondear(max(self.precio_venta_base - self.descuento_monto, Decimal('0.00')))
+
     @property
-    def iva_monto(self):
-        """Monto de IVA sobre subtotal"""
-        try:
-            return self._redondear(
-                self.subtotal * (self.iva_porcentaje / Decimal('100'))
-            )
-        except:
-            return Decimal('0.00')
-    
+    def precio_final_sin_redondeo(self):
+        iva = self._redondear(self.subtotal_sin_redondeo * (self.iva_porcentaje / Decimal('100')))
+        return self.subtotal_sin_redondeo + iva
+
     @property
     def precio_final_calculado(self):
-        """Precio final al cliente"""
-        try:
-            return self._redondear(self.subtotal + self.iva_monto)
-        except:
-            return Decimal('0.00')
+        """
+        Precio final al cliente, redondeado al múltiplo MÁS CERCANO de
+        ConfiguracionSistema.unidad_redondeo (0 = sin redondeo).
+        Ej. con unidad 100: 110.670 -> 110.700 ; 110.649 -> 110.600.
+        """
+        final = self.precio_final_sin_redondeo
+        unidad = self._unidad_redondeo()
+        if not unidad or unidad <= 0:
+            return self._redondear(final)
+        redondeado = (final / unidad).quantize(Decimal('1'), rounding=ROUND_HALF_UP) * unidad
+        if redondeado <= 0 < final:
+            return self._redondear(final)  # Nunca redondear un precio positivo a 0
+        return self._redondear(redondeado)
+
+    @property
+    def subtotal(self):
+        """
+        Precio sin IVA ya con descuento. Se obtiene del precio final
+        redondeado (subtotal = final / (1 + IVA)), para que
+        subtotal + IVA sea exactamente lo que paga el cliente.
+        """
+        factor_iva = Decimal('1') + self.iva_porcentaje / Decimal('100')
+        return self._redondear(self.precio_final_calculado / factor_iva)
+
+    @property
+    def iva_monto(self):
+        """IVA = precio final - subtotal (así la suma siempre cuadra)."""
+        return self.precio_final_calculado - self.subtotal
+
+    @property
+    def ajuste_redondeo(self):
+        """Diferencia en el subtotal causada por el redondeo del precio final."""
+        return self.subtotal - self.subtotal_sin_redondeo
     
     @property
     def ganancia_neta(self):
@@ -266,7 +295,8 @@ class Variacion(models.Model):
             'descuento_valor_fijo': self.descuento_valor_fijo,
             'descuento_monto': self.descuento_monto,
             
-            # 4. SUBTOTAL
+            # 4. SUBTOTAL (incluye el ajuste por redondear el precio final)
+            'ajuste_redondeo': self.ajuste_redondeo,
             'subtotal': self.subtotal,
             
             # 5. IVA
@@ -304,9 +334,50 @@ class Variacion(models.Model):
     # ========== SAVE Y MÉTODOS MÁGICOS ==========
     
     def save(self, *args, **kwargs):
-        """Sobrescribir save para actualizar precios automáticamente"""
+        """
+        Actualiza los precios guardados y, si cambia el precio de compra o
+        el precio final al cliente, lo registra en HistorialPrecio.
+
+        Quien guarda puede indicar el usuario y la razón asignando antes
+        `variacion._usuario_cambio` y `variacion._razon_cambio`
+        (el admin asigna el usuario automáticamente).
+        """
         self.actualizar_precios()
-        super().save(*args, **kwargs)
+        with transaction.atomic():
+            anterior = None
+            if self.pk:
+                anterior = (
+                    Variacion.objects.filter(pk=self.pk)
+                    .values('precio_compra', 'precio_final')
+                    .first()
+                )
+            super().save(*args, **kwargs)
+            if anterior:
+                self._registrar_cambio_precio(anterior)
+
+    def _registrar_cambio_precio(self, anterior):
+        from .historial_precio import HistorialPrecio
+
+        cambio_compra = anterior['precio_compra'] != self.precio_compra
+        cambio_venta = anterior['precio_final'] != self.precio_final
+        if not (cambio_compra or cambio_venta):
+            return
+        if cambio_compra and cambio_venta:
+            tipo = 'ambos'
+        elif cambio_compra:
+            tipo = 'compra'
+        else:
+            tipo = 'venta'
+        HistorialPrecio.objects.create(
+            variacion=self,
+            usuario=getattr(self, '_usuario_cambio', None),
+            tipo_cambio=tipo,
+            precio_compra_anterior=anterior['precio_compra'],
+            precio_compra_nuevo=self.precio_compra,
+            precio_venta_anterior=anterior['precio_final'],
+            precio_venta_nuevo=self.precio_final,
+            razon_cambio=getattr(self, '_razon_cambio', None) or None,
+        )
     
     def __str__(self):
         return f"{self.producto.nombre} - {self.color.nombre} - {self.talla.nombre}"

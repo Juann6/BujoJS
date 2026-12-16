@@ -293,6 +293,41 @@ class AdminStockInsuficienteTests(TestCase):
         self.assertEqual(resp.status_code, 302)
         self.assertEqual(stock(self.v), 0)
 
+    def test_reactivar_y_bajar_la_cantidad_en_el_mismo_guardado(self):
+        # Caso límite: el stock alcanza para la cantidad nueva, no para la anterior
+        venta = crear_venta(self.admin)
+        d = DetalleVenta.objects.create(venta=venta, variacion=self.v, cantidad=5)
+        venta.estado = 'CANCELADA'
+        venta.save()
+        Variacion.objects.filter(pk=self.v.pk).update(stock=3)
+        resp = self.client.post(
+            reverse('admin:productos_venta_change', args=[venta.pk]),
+            self.datos([{'id': d.pk, 'variacion': self.v.pk, 'cantidad': 2}],
+                       venta=venta, estado='CONFIRMADA', iniciales=1),
+        )
+        self.assertEqual(resp.status_code, 302)
+        self.assertEqual(stock(self.v), 1)
+        venta.refresh_from_db()
+        self.assertEqual(venta.estado, 'CONFIRMADA')
+        self.assertEqual(venta.detalles.get().cantidad, 2)
+        self.assertEqual(venta.total_venta, Decimal('238000.00'))
+
+    def test_reactivar_sin_stock_desde_el_admin_muestra_error(self):
+        venta = crear_venta(self.admin)
+        d = DetalleVenta.objects.create(venta=venta, variacion=self.v, cantidad=5)
+        venta.estado = 'CANCELADA'
+        venta.save()
+        Variacion.objects.filter(pk=self.v.pk).update(stock=3)
+        resp = self.client.post(
+            reverse('admin:productos_venta_change', args=[venta.pk]),
+            self.datos([{'id': d.pk, 'variacion': self.v.pk, 'cantidad': 5}],
+                       venta=venta, estado='CONFIRMADA', iniciales=1),
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "Stock insuficiente")
+        self.assertEqual(stock(self.v), 3)
+        self.assertEqual(Venta.objects.get(pk=venta.pk).estado, 'CANCELADA')
+
     def test_cancelar_desde_el_admin_devuelve_el_stock(self):
         venta = crear_venta(self.admin)
         d = DetalleVenta.objects.create(venta=venta, variacion=self.v, cantidad=3)
