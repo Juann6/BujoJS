@@ -1,7 +1,7 @@
 """Datos de prueba reutilizables."""
 from decimal import Decimal
 
-from django.contrib.auth.models import User
+from django.contrib.auth import get_user_model
 
 from productos.models import (
     Categoria, Color, Descuento, Producto, Talla, Variacion, Venta,
@@ -39,7 +39,7 @@ def crear_descuento(tipo='PORCENTAJE', valor="10", **kwargs):
 
 
 def crear_usuario(username="vendedor", staff=False, superuser=False):
-    return User.objects.create_user(
+    return get_user_model().objects.create_user(
         username=username, password="clave-segura-123",
         is_staff=staff or superuser, is_superuser=superuser,
     )

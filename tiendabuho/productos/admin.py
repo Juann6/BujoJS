@@ -5,7 +5,6 @@ from django.core.exceptions import ValidationError
 from django.forms.models import BaseInlineFormSet
 from django.utils.html import format_html
 from django.urls import reverse
-from django.contrib.auth.models import User
 from decimal import Decimal
 from .models import (
     Categoria, Descuento, Producto, Color, Talla,

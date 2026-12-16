@@ -1,7 +1,7 @@
 from collections import defaultdict
 from decimal import Decimal, ROUND_HALF_UP
 
-from django.contrib.auth.models import User
+from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import MinValueValidator
 from django.db import models, transaction
@@ -105,7 +105,7 @@ class Venta(models.Model):
     # Datos de la venta
     fecha_venta = models.DateTimeField(default=timezone.now)
     vendedor = models.ForeignKey(
-        User,
+        settings.AUTH_USER_MODEL,
         on_delete=models.PROTECT,
         related_name='ventas_realizadas',
         help_text="Usuario admin que realizó la venta"

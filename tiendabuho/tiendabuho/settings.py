@@ -10,22 +10,48 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/4.2/ref/settings/
 """
 
+import os
 from pathlib import Path
+
+from django.core.exceptions import ImproperlyConfigured
+from dotenv import load_dotenv
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
 
+# Variables de entorno: se leen de tiendabuho/.env (ver .env.example).
+# Las variables que ya existan en el sistema tienen prioridad sobre el archivo.
+load_dotenv(BASE_DIR / ".env")
+
+
+def env(nombre, default=None):
+    """Lee una variable de entorno; si no tiene default y falta, falla al arrancar."""
+    valor = os.environ.get(nombre, default)
+    if valor is None:
+        raise ImproperlyConfigured(
+            f"Falta la variable de entorno {nombre}. Copia .env.example a .env y complétala."
+        )
+    return valor
+
+
+def env_bool(nombre, default=False):
+    return env(nombre, str(default)).strip().lower() in ("1", "true", "yes", "si", "sí")
+
+
+def env_list(nombre, default=""):
+    return [item.strip() for item in env(nombre, default).split(",") if item.strip()]
+
 
 # Quick-start development settings - unsuitable for production
-# See https://docs.djangoproject.com/en/4.2/howto/deployment/checklist/
+# See https://docs.djangoproject.com/en/5.2/howto/deployment/checklist/
 
 # SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = "django-insecure-r8zv$%4hvao!5uz18ptsslj*wu5ii+&b90hapux!t$$r^q$@cx"
+SECRET_KEY = env("SECRET_KEY")
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = True
+DEBUG = env_bool("DEBUG", False)
 
-ALLOWED_HOSTS = []
+ALLOWED_HOSTS = env_list("ALLOWED_HOSTS")
 
 
 # Application definition
@@ -74,14 +100,23 @@ WSGI_APPLICATION = "tiendabuho.wsgi.application"
 
 
 # Database
-# https://docs.djangoproject.com/en/4.2/ref/settings/#databases
+# https://docs.djangoproject.com/en/5.2/ref/settings/#databases
 
 DATABASES = {
     "default": {
-        "ENGINE": "django.db.backends.sqlite3",
-        "NAME": BASE_DIR / "db.sqlite3",
+        "ENGINE": "django.db.backends.postgresql",
+        "NAME": env("DB_NAME"),
+        "USER": env("DB_USER"),
+        "PASSWORD": env("DB_PASSWORD"),
+        "HOST": env("DB_HOST", "localhost"),
+        "PORT": env("DB_PORT", "5432"),
     }
 }
+
+
+# Usuario propio (usuarios.Usuario, con rol)
+
+AUTH_USER_MODEL = "usuarios.Usuario"
 
 
 # Password validation
@@ -119,6 +154,10 @@ USE_TZ = True
 # https://docs.djangoproject.com/en/4.2/howto/static-files/
 
 STATIC_URL = "static/"
+
+# Archivos subidos (imágenes de productos)
+MEDIA_URL = "media/"
+MEDIA_ROOT = BASE_DIR / "media"
 
 # Default primary key field type
 # https://docs.djangoproject.com/en/4.2/ref/settings/#default-auto-field

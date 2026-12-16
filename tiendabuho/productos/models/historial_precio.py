@@ -1,6 +1,6 @@
 # models/historial_precio.py
 from django.db import models
-from django.contrib.auth.models import User
+from django.conf import settings
 from .variacion import Variacion
 
 class HistorialPrecio(models.Model):
@@ -16,7 +16,7 @@ class HistorialPrecio(models.Model):
         related_name='historial_precios'
     )
     usuario = models.ForeignKey(
-        User,
+        settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,
         null=True,
         blank=True
