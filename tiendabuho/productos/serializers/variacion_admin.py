@@ -7,7 +7,7 @@ class VariacionAdminSerializer(serializers.ModelSerializer):
     
     class Meta:
         model = Variacion
-        Fields = '__all__'
+        fields = '__all__'
         
     def get_desglose(self, obj):
         return obj.desglose_completo

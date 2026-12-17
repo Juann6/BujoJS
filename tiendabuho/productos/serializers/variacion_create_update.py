@@ -25,7 +25,7 @@ class VariacionCreateUpdateSerializer(serializers.ModelSerializer):
         return value
     
     def validate(self,data):
-        if data.get('preico_compra', 0) < 0:
+        if data.get('precio_compra', 0) < 0:
             raise serializers.ValidationError(
                 "El precio de compra no puede ser negativo"
             )

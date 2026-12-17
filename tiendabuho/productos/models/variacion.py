@@ -117,7 +117,7 @@ class Variacion(models.Model):
             if isinstance(valor, (int, float, str)):
                 return Decimal(str(valor))
             return valor
-        except:
+        except (TypeError, ValueError, ArithmeticError):
             return Decimal('0.00')
     
     # ========== PROPIEDADES PRINCIPALES (FUENTE ÚNICA) ==========
@@ -138,7 +138,7 @@ class Variacion(models.Model):
             margen_decimal = self.porcentaje_ganancia / Decimal('100')
             ganancia = self.costo_total * margen_decimal / (Decimal('1') - margen_decimal)
             return self._redondear(ganancia)
-        except:
+        except (TypeError, ValueError, ArithmeticError):
             return Decimal('0.00')
     
     @property
@@ -152,7 +152,7 @@ class Variacion(models.Model):
             margen_decimal = self.porcentaje_ganancia / Decimal('100')
             precio = self.costo_total / (Decimal('1') - margen_decimal)
             return self._redondear(precio)
-        except:
+        except (TypeError, ValueError, ArithmeticError):
             return Decimal('0.00')
     
     @property

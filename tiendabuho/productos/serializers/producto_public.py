@@ -19,7 +19,7 @@ class ProductoPublicSerializer(serializers.ModelSerializer):
             'nombre',
             'categoria',
             'precio_real',
-            'stock_total'
+            'stock_total',
             'tiene_stock',
             'estado',
             'es_nuevo',

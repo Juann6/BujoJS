@@ -3,7 +3,8 @@ from django.contrib import admin
 from django import forms
 from django.core.exceptions import ValidationError
 from django.forms.models import BaseInlineFormSet
-from django.utils.html import format_html
+from django.utils.html import escape, format_html
+from django.utils.safestring import mark_safe
 from django.urls import reverse
 from decimal import Decimal
 from .models import (
@@ -12,6 +13,10 @@ from .models import (
     Venta, DetalleVenta
 )
 from .models.ventas import ESTADO_CANCELADA
+
+# Errores esperables al calcular o mostrar un número (valor vacío, texto no
+# numérico, división por cero o Decimal inválido).
+ERRORES_NUMERICOS = (TypeError, ValueError, ArithmeticError)
 
 # =====================================================
 # FORMULARIOS PERSONALIZADOS
@@ -69,8 +74,48 @@ class VariacionForm(forms.ModelForm):
 # INLINES
 # =====================================================
 
+class ImagenProductoInlineFormSet(BaseInlineFormSet):
+    """
+    Permite cambiar la imagen principal en un solo guardado (desmarcar la
+    anterior y marcar la nueva), pero nunca dejar dos principales.
+    """
+
+    def _forms_que_quedan(self):
+        for form in self.forms:
+            if not getattr(form, 'cleaned_data', None):
+                continue  # Fila extra vacía
+            if self.can_delete and self._should_delete_form(form):
+                continue
+            yield form
+
+    def clean(self):
+        super().clean()
+        if any(self.errors):
+            return
+        principales = [f for f in self._forms_que_quedan() if f.cleaned_data.get('principal')]
+        if len(principales) > 1:
+            raise ValidationError("Solo puede haber una imagen principal por producto.")
+
+    def save(self, commit=True):
+        if commit:
+            # Desmarcar primero las que dejan de ser principales (o se van a
+            # borrar), para que la restricción de la base no falle si la nueva
+            # principal se guarda antes que ellas.
+            dejan_de_serlo = [
+                f.instance.pk for f in self.forms
+                if f.instance.pk and getattr(f, 'cleaned_data', None)
+                and f.initial.get('principal')
+                and (not f.cleaned_data.get('principal')
+                     or (self.can_delete and self._should_delete_form(f)))
+            ]
+            if dejan_de_serlo:
+                ImagenProducto.objects.filter(pk__in=dejan_de_serlo).update(principal=False)
+        return super().save(commit=commit)
+
+
 class ImagenProductoInline(admin.TabularInline):
     model = ImagenProducto
+    formset = ImagenProductoInlineFormSet
     extra = 1
     fields = ('imagen', 'principal')
     classes = ('collapse',)
@@ -258,8 +303,8 @@ class DescuentoAdmin(admin.ModelAdmin):
     
     def tipo_display(self, obj):
         if obj.tipo == 'PORCENTAJE':
-            return format_html('<span style="color: #2196F3;">📊 Porcentaje</span>')
-        return format_html('<span style="color: #4CAF50;">💰 Valor Fijo</span>')
+            return mark_safe('<span style="color: #2196F3;">📊 Porcentaje</span>')
+        return mark_safe('<span style="color: #4CAF50;">💰 Valor Fijo</span>')
     tipo_display.short_description = 'Tipo'
     
     def valor_display(self, obj):
@@ -270,8 +315,8 @@ class DescuentoAdmin(admin.ModelAdmin):
     
     def activo_display(self, obj):
         if obj.esta_activo():
-            return format_html('<span style="color: green;">✓ Vigente</span>')
-        return format_html('<span style="color: #ff9800;">⚠️ No vigente</span>')
+            return mark_safe('<span style="color: green;">✓ Vigente</span>')
+        return mark_safe('<span style="color: #ff9800;">⚠️ No vigente</span>')
     activo_display.short_description = 'Estado'
     
     def fecha_vigencia(self, obj):
@@ -329,8 +374,8 @@ class ProductoAdmin(admin.ModelAdmin):
                 '<span style="padding: 3px 8px; background: #FF9800; color: white; border-radius: 12px; font-size: 11px; font-weight: bold;">⭐ Destacado</span>'
             )
         if not etiquetas:
-            return format_html('<span style="color: #999; font-size: 12px;">Sin etiquetas</span>')
-        return format_html(' '.join(etiquetas))
+            return mark_safe('<span style="color: #999; font-size: 12px;">Sin etiquetas</span>')
+        return mark_safe(' '.join(etiquetas))  # etiquetas fijas, sin datos del usuario
     etiquetas_display.short_description = 'Etiquetas'
     
     def variaciones_count(self, obj):
@@ -351,8 +396,8 @@ class ProductoAdmin(admin.ModelAdmin):
     
     def activo_display(self, obj):
         if obj.activo:
-            return format_html('<span style="color: green;">✓ Activo</span>')
-        return format_html('<span style="color: red;">✗ Inactivo</span>')
+            return mark_safe('<span style="color: green;">✓ Activo</span>')
+        return mark_safe('<span style="color: red;">✗ Inactivo</span>')
     activo_display.short_description = 'Estado'
     
     # --- Acciones masivas ---
@@ -401,8 +446,8 @@ class ImagenProductoAdmin(admin.ModelAdmin):
     
     def principal_display(self, obj):
         if obj.principal:
-            return format_html('<span style="color: green; font-weight: bold;">✓ Principal</span>')
-        return format_html('<span style="color: #666;">Secundaria</span>')
+            return mark_safe('<span style="color: green; font-weight: bold;">✓ Principal</span>')
+        return mark_safe('<span style="color: #666;">Secundaria</span>')
     principal_display.short_description = 'Tipo'
 
 # =====================================================
@@ -542,21 +587,21 @@ class VariacionAdmin(admin.ModelAdmin):
     def precio_compra_display(self, obj):
         try:
             return f"${float(obj.precio_compra):,.0f}"
-        except:
+        except ERRORES_NUMERICOS:
             return "$0"
     precio_compra_display.short_description = 'Compra'
     
     def costo_fijo_display(self, obj):
         try:
             return f"${float(obj.costo_fijo_unitario):,.0f}"
-        except:
+        except ERRORES_NUMERICOS:
             return "$0"
     costo_fijo_display.short_description = 'C. Fijos'
     
     def costo_total_display(self, obj):
         try:
             return f"${float(obj.costo_total):,.0f}"
-        except:
+        except ERRORES_NUMERICOS:
             return "$0"
     costo_total_display.short_description = 'Costo Total'
     
@@ -564,7 +609,7 @@ class VariacionAdmin(admin.ModelAdmin):
         try:
             precio = obj.precio_final_calculado if hasattr(obj, 'precio_final_calculado') else obj.precio_final
             return f"${float(precio):,.0f}"
-        except:
+        except ERRORES_NUMERICOS:
             return "$0"
     precio_final_calculado_display.short_description = 'P. Final'
     
@@ -576,8 +621,8 @@ class VariacionAdmin(admin.ModelAdmin):
                 '<span style="color: {}; font-weight: bold;">{}</span>',
                 color, stock
             )
-        except:
-            return format_html('<span style="color: gray;">0</span>')
+        except ERRORES_NUMERICOS:
+            return mark_safe('<span style="color: gray;">0</span>')
     stock_display.short_description = 'Stock'
     
     def margen_real_display(self, obj):
@@ -586,11 +631,11 @@ class VariacionAdmin(admin.ModelAdmin):
             margen_num = float(margen)
             color = 'green' if margen_num > 20 else 'orange' if margen_num > 5 else 'red'
             return format_html(
-                '<span style="color: {}; font-weight: bold;">{:.1f}%</span>',
-                color, margen_num
+                '<span style="color: {}; font-weight: bold;">{}%</span>',
+                color, f"{margen_num:.1f}"
             )
-        except:
-            return format_html('<span style="color: gray;">N/A</span>')
+        except ERRORES_NUMERICOS:
+            return mark_safe('<span style="color: gray;">N/A</span>')
     margen_real_display.short_description = 'Margen'
     
     # --- Display para fieldsets ---
@@ -599,7 +644,7 @@ class VariacionAdmin(admin.ModelAdmin):
         try:
             ganancia = obj.ganancia_monto if hasattr(obj, 'ganancia_monto') else Decimal('0.00')
             return f"${float(ganancia):,.0f}"
-        except:
+        except ERRORES_NUMERICOS:
             return "$0"
     ganancia_monto_display.short_description = 'Ganancia (MARKUP sobre costo)'
     
@@ -607,7 +652,7 @@ class VariacionAdmin(admin.ModelAdmin):
         try:
             precio_base = obj.precio_venta_base if hasattr(obj, 'precio_venta_base') else obj.precio_venta_sin_iva
             return f"${float(precio_base):,.0f}"
-        except:
+        except ERRORES_NUMERICOS:
             return "$0"
     precio_venta_base_display.short_description = 'Precio Base (antes de descuento)'
     
@@ -616,11 +661,11 @@ class VariacionAdmin(admin.ModelAdmin):
             descuento = obj.descuento_monto if hasattr(obj, 'descuento_monto') else Decimal('0.00')
             if float(descuento) > 0:
                 return format_html(
-                    '<span style="color: green;">-${:,.0f}</span>',
-                    float(descuento)
+                    '<span style="color: green;">-${}</span>',
+                    f"{float(descuento):,.0f}"
                 )
             return "$0"
-        except:
+        except ERRORES_NUMERICOS:
             return "$0"
     descuento_monto_display.short_description = 'Descuento Aplicado'
     
@@ -628,7 +673,7 @@ class VariacionAdmin(admin.ModelAdmin):
         try:
             subtotal = obj.subtotal if hasattr(obj, 'subtotal') else Decimal('0.00')
             return f"${float(subtotal):,.0f}"
-        except:
+        except ERRORES_NUMERICOS:
             return "$0"
     subtotal_display.short_description = 'Subtotal (Base para IVA)'
     
@@ -636,7 +681,7 @@ class VariacionAdmin(admin.ModelAdmin):
         try:
             iva = obj.iva_monto if hasattr(obj, 'iva_monto') else Decimal('0.00')
             return f"${float(iva):,.0f}"
-        except:
+        except ERRORES_NUMERICOS:
             return "$0"
     iva_monto_display.short_description = 'IVA'
     
@@ -646,11 +691,11 @@ class VariacionAdmin(admin.ModelAdmin):
             margen_num = float(margen)
             color = 'green' if margen_num > 20 else 'orange' if margen_num > 5 else 'red'
             return format_html(
-                '<span style="color: {}; font-weight: bold;">{:.2f}%</span>',
-                color, margen_num
+                '<span style="color: {}; font-weight: bold;">{}%</span>',
+                color, f"{margen_num:.2f}"
             )
-        except:
-            return format_html('<span style="color: gray;">0.00%</span>')
+        except ERRORES_NUMERICOS:
+            return mark_safe('<span style="color: gray;">0.00%</span>')
     margen_real_porcentaje_display.short_description = 'Margen Real (ganancia/precio sin IVA)'
     
     def markup_real_porcentaje_display(self, obj):
@@ -659,17 +704,17 @@ class VariacionAdmin(admin.ModelAdmin):
             markup_num = float(markup)
             color = 'green' if markup_num > 30 else 'orange' if markup_num > 10 else 'red'
             return format_html(
-                '<span style="color: {}; font-weight: bold;">{:.2f}%</span>',
-                color, markup_num
+                '<span style="color: {}; font-weight: bold;">{}%</span>',
+                color, f"{markup_num:.2f}"
             )
-        except:
-            return format_html('<span style="color: gray;">0.00%</span>')
+        except ERRORES_NUMERICOS:
+            return mark_safe('<span style="color: gray;">0.00%</span>')
     markup_real_porcentaje_display.short_description = 'MARKUP Real (ganancia/costo)'
     
     def desglose_completo_html(self, obj):
         try:
             if not hasattr(obj, 'desglose_completo'):
-                return format_html(
+                return mark_safe(
                     '<div style="color: #d32f2f; padding: 15px; background: #ffebee; border-radius: 5px;">'
                     '⚠️ Desglose no disponible.'
                     '</div>'
@@ -681,7 +726,7 @@ class VariacionAdmin(admin.ModelAdmin):
                 val = desglose.get(key, default)
                 try:
                     return float(val) if not isinstance(val, float) else val
-                except:
+                except ERRORES_NUMERICOS:
                     return float(default)
             
             precio_compra = get_val('precio_compra')
@@ -711,7 +756,8 @@ class VariacionAdmin(admin.ModelAdmin):
             ])
             
             if descuento_monto > 0:
-                desc_text = f"🎁 - Descuento: {descuento_aplicado}" if descuento_aplicado else "🎁 - Descuento"
+                # El nombre lo escribe el usuario: se escapa para que no inyecte HTML
+                desc_text = f"🎁 - Descuento: {escape(descuento_aplicado)}" if descuento_aplicado else "🎁 - Descuento"
                 filas.append((desc_text, f"<span style='color: #d32f2f;'>-${descuento_monto:,.0f}</span>"))
 
             ajuste_redondeo = get_val('ajuste_redondeo')
@@ -752,7 +798,8 @@ class VariacionAdmin(admin.ModelAdmin):
                 </div>
             </div>'''
             
-            return format_html(html)
+            # Todo el HTML es fijo y los datos del usuario ya están escapados
+            return mark_safe(html)
             
         except Exception as e:
             import traceback
@@ -924,15 +971,15 @@ class HistorialPrecioAdmin(admin.ModelAdmin):
             ant = obj.precio_compra_anterior or 0
             nuevo = obj.precio_compra_nuevo or 0
             return format_html(
-                '${:,.0f} → <strong>${:,.0f}</strong>',
-                float(ant), float(nuevo)
+                '${} → <strong>${}</strong>',
+                f"{float(ant):,.0f}", f"{float(nuevo):,.0f}"
             )
         elif obj.tipo_cambio == 'venta':
             ant = obj.precio_venta_anterior or 0
             nuevo = obj.precio_venta_nuevo or 0
             return format_html(
-                '${:,.0f} → <strong>${:,.0f}</strong>',
-                float(ant), float(nuevo)
+                '${} → <strong>${}</strong>',
+                f"{float(ant):,.0f}", f"{float(nuevo):,.0f}"
             )
         return "Varios cambios"
     precios_cambio.short_description = 'Cambios'

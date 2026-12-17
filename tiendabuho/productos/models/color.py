@@ -1,4 +1,5 @@
 from django.db import models
+from django.db.models.functions import Lower, Upper
 
 class Color(models.Model):
     nombre = models.CharField(
@@ -15,6 +16,30 @@ class Color(models.Model):
         verbose_name = "Color"
         verbose_name_plural = "Colores"
         ordering = ['nombre']
+        constraints = [
+            # Sin distinguir mayúsculas: 'Rojo' = 'rojo' y '#ff0000' = '#FF0000'
+            models.UniqueConstraint(
+                Lower('nombre'), name='color_nombre_unico',
+                violation_error_message="Ya existe un color con ese nombre.",
+            ),
+            models.UniqueConstraint(
+                Upper('codigo_hex'), name='color_hex_unico',
+                violation_error_message="Ya existe un color con ese código HEX.",
+            ),
+        ]
+
+    def _normalizar(self):
+        self.nombre = (self.nombre or '').strip()
+        self.codigo_hex = (self.codigo_hex or '').strip().upper()
+
+    def clean(self):
+        # Se normaliza antes de validar las restricciones de unicidad
+        self._normalizar()
+        super().clean()
+
+    def save(self, *args, **kwargs):
+        self._normalizar()
+        super().save(*args, **kwargs)
         
     def __str__(self):
         return f"{self.nombre} ({self.codigo_hex})"
@@ -102,10 +127,16 @@ COLORES_PREDEFINIDOS = [
 ]
 
 def crear_colores_predeterminados():
-    """Función para crear colores predeterminados"""
+    """
+    Crea los colores predeterminados que falten. Omite los que ya existan
+    con el mismo nombre o el mismo código HEX (sin distinguir mayúsculas).
+    """
+    creados = 0
     for hex_code, nombre in COLORES_PREDEFINIDOS:
-        Color.objects.get_or_create(
-            nombre=nombre,
-            defaults={'codigo_hex': hex_code}
-        )
-    return f"Creados {len(COLORES_PREDEFINIDOS)} colores predeterminados"
+        existe = Color.objects.filter(
+            models.Q(nombre__iexact=nombre) | models.Q(codigo_hex__iexact=hex_code)
+        ).exists()
+        if not existe:
+            Color.objects.create(nombre=nombre, codigo_hex=hex_code)
+            creados += 1
+    return f"Creados {creados} colores predeterminados ({len(COLORES_PREDEFINIDOS) - creados} ya existían)"
