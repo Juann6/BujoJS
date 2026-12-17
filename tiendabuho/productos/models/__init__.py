@@ -13,3 +13,31 @@ from .pagos import Pago
 from .compras import Proveedor, Compra, DetalleCompra
 from .devoluciones import SaldoAFavor, Devolucion, LineaDevolucion
 from .caja import TurnoCaja, MovimientoCaja
+
+__all__ = [
+    'Categoria',
+    'Descuento',
+    'Producto',
+    'Color',
+    'COLORES_PREDEFINIDOS',
+    'crear_colores_predeterminados',
+    'Talla',
+    'Variacion',
+    'ImagenProducto',
+    'HistorialPrecio',
+    'ConfiguracionSistema',
+    'MovimientoInventario',
+    'mover_stock',
+    'unidades_apartadas',
+    'Venta',
+    'DetalleVenta',
+    'Pago',
+    'Proveedor',
+    'Compra',
+    'DetalleCompra',
+    'SaldoAFavor',
+    'Devolucion',
+    'LineaDevolucion',
+    'TurnoCaja',
+    'MovimientoCaja',
+]

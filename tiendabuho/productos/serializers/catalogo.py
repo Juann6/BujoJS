@@ -6,7 +6,6 @@ Para evitar consultas N+1, la vista llama a `preparar_variaciones` con las
 variaciones de la página: deja calculadas las unidades apartadas y la unidad
 de redondeo de todas a la vez.
 """
-from decimal import Decimal
 
 from rest_framework import serializers
 

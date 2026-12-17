@@ -9,12 +9,12 @@ from django.urls import reverse
 from django.utils import timezone
 
 from productos.models import (
-    Compra, DetalleCompra, DetalleVenta, MovimientoInventario, Proveedor, Variacion,
+    Compra, DetalleCompra, DetalleVenta, MovimientoInventario, Proveedor,
 )
 from productos.models.compras import promedio_ponderado, revertir_promedio
 
 from .factories import (
-    crear_compra, crear_pedido_online, crear_producto, crear_proveedor, crear_usuario,
+    crear_compra, crear_pedido_online, crear_proveedor, crear_usuario,
     crear_variacion, crear_venta,
 )
 

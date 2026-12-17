@@ -7,7 +7,7 @@ from productos.models import DetalleVenta, Pago, SaldoAFavor, Variacion, Venta
 
 from .factories import (
     abrir_turno, crear_admin, crear_cliente, crear_pedido_online, crear_variacion, crear_vendedor,
-    crear_venta, pagar, registrar_pago,
+    crear_venta, registrar_pago,
 )
 from .test_api_catalogo import BaseApi
 

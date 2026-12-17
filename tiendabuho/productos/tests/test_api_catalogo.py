@@ -3,7 +3,6 @@ import io
 import json
 import shutil
 import tempfile
-from decimal import Decimal
 
 from django.db import connection
 from django.test import TestCase, override_settings

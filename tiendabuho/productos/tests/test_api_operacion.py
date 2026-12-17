@@ -4,7 +4,7 @@ from decimal import Decimal
 
 from django.utils import timezone
 
-from productos.models import Compra, DetalleVenta, Devolucion, MovimientoInventario, TurnoCaja, Variacion, Venta
+from productos.models import Compra, DetalleVenta, Devolucion, TurnoCaja, Variacion, Venta
 
 from .factories import (
     abrir_turno, crear_admin, crear_cliente, crear_compra, crear_pedido_online, crear_proveedor,

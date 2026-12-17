@@ -2,7 +2,6 @@
 from decimal import Decimal
 from django.db import models
 from django.utils import timezone
-from .descuento import Descuento
 from .categoria import Categoria
 
 class Producto(models.Model):
