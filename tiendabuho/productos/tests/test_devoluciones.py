@@ -13,7 +13,7 @@ from productos.models import (
 )
 
 from .factories import (
-    crear_pedido_online, crear_usuario, crear_variacion, crear_venta, pagar, registrar_pago,
+    abrir_turno, crear_pedido_online, crear_usuario, crear_variacion, crear_venta, pagar, registrar_pago,
 )
 
 
@@ -300,6 +300,7 @@ class AdminDevolucionesTests(BaseDevolucion):
         super().setUp()
         self.admin = crear_usuario("jefe", superuser=True)
         self.client.force_login(self.admin)
+        abrir_turno(self.admin)  # Cobra y reembolsa en efectivo
 
     def test_registrar_y_confirmar_en_dos_pasos(self):
         resp = self.client.post(reverse('admin:productos_devolucion_add'), {

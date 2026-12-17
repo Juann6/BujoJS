@@ -5,7 +5,7 @@ from django.contrib.auth import get_user_model
 
 from productos.models import (
     Categoria, Color, Compra, DetalleCompra, Descuento, Pago, Producto, Proveedor, Talla,
-    Variacion, Venta,
+    TurnoCaja, Variacion, Venta,
 )
 
 
@@ -75,8 +75,19 @@ def registrar_pago(venta, monto=None, metodo=None, **kwargs):
     )
 
 
+def abrir_turno(usuario, efectivo_inicial="0"):
+    """Turno de caja abierto del usuario (lo abre si no tiene)."""
+    return TurnoCaja.abierto_de(usuario) or TurnoCaja.abrir(usuario, Decimal(efectivo_inicial))
+
+
 def pagar(venta, usuario=None, **kwargs):
-    """Registra y confirma un pago por el total. Devuelve la venta recargada."""
+    """
+    Registra y confirma un pago por el total. Devuelve la venta recargada.
+    En la tienda cobra el vendedor (o `usuario`) y se le abre el turno si no tiene.
+    """
+    if venta.canal == Venta.Canal.TIENDA:
+        usuario = usuario or venta.vendedor
+        abrir_turno(usuario)
     pago = registrar_pago(venta, **kwargs)
     pago.confirmar(usuario)
     venta.refresh_from_db()

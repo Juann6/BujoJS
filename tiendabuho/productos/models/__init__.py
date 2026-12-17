@@ -12,3 +12,4 @@ from .ventas import Venta, DetalleVenta
 from .pagos import Pago
 from .compras import Proveedor, Compra, DetalleCompra
 from .devoluciones import SaldoAFavor, Devolucion, LineaDevolucion
+from .caja import TurnoCaja, MovimientoCaja

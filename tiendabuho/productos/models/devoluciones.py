@@ -102,6 +102,10 @@ class Devolucion(models.Model):
         'productos.Venta', on_delete=models.PROTECT, null=True, blank=True, editable=False,
         related_name='cambio_de',
     )
+    turno = models.ForeignKey(
+        'productos.TurnoCaja', on_delete=models.PROTECT, null=True, blank=True, editable=False,
+        related_name='devoluciones', help_text="Turno de caja que entregó el reembolso",
+    )
     registrada_por = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
         related_name='devoluciones_registradas',
@@ -193,6 +197,7 @@ class Devolucion(models.Model):
 
     def confirmar(self, usuario=None):
         """Aplica la devolución o el cambio. Devuelve False si ya estaba confirmada."""
+        from .caja import TurnoCaja
         from .pagos import Pago
         from .ventas import Venta
 
@@ -201,6 +206,14 @@ class Devolucion(models.Model):
             if actual.estado == self.Estado.CONFIRMADA:
                 self.refresh_from_db()
                 return False
+            # Reembolso en efectivo: sale del turno de caja abierto de quien lo entrega.
+            # Otros métodos quedan en su turno si tiene uno abierto (para el resumen).
+            turno = None
+            if self.tipo == self.Tipo.DEVOLUCION and self.forma_reembolso == self.Forma.REEMBOLSO:
+                if self.metodo_reembolso == 'EFECTIVO':
+                    turno = TurnoCaja.exigir_abierto(usuario)
+                else:
+                    turno = TurnoCaja.abierto_de(usuario, bloquear=True)
             # Bloquear la venta original serializa las devoluciones de una misma venta
             venta = Venta.objects.select_for_update().get(pk=self.venta_id)
             self.venta = venta
@@ -224,7 +237,7 @@ class Devolucion(models.Model):
             self._mover_inventario(lineas, usuario)
 
             campos = {
-                'valor_total': total, 'confirmada_por': usuario,
+                'valor_total': total, 'confirmada_por': usuario, 'turno': turno,
                 'fecha_confirmacion': timezone.now(),
                 'forma_reembolso': self.forma_reembolso, 'metodo_reembolso': self.metodo_reembolso,
             }

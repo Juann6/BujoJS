@@ -7,13 +7,14 @@ from django.utils import timezone
 
 from productos.models import DetalleVenta, Pago, Variacion, Venta
 
-from .factories import crear_usuario, crear_variacion, crear_venta, pagar, registrar_pago
+from .factories import abrir_turno, crear_usuario, crear_variacion, crear_venta, pagar, registrar_pago
 
 
 class AdminVentasTests(TestCase):
     def setUp(self):
         self.admin = crear_usuario("jefe", superuser=True)
         self.client.force_login(self.admin)
+        abrir_turno(self.admin)  # Para cobrar en la tienda
         self.v = crear_variacion(stock=5)  # 119.000 por unidad
 
     def datos(self, detalles=(), pagos=(), venta=None, **extra):

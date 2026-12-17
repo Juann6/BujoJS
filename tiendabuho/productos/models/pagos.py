@@ -50,6 +50,14 @@ class Pago(models.Model):
         'productos.Devolucion', on_delete=models.PROTECT, null=True, blank=True, editable=False,
         related_name='pagos_cambio', help_text="Cambio que originó este crédito.",
     )
+    turno = models.ForeignKey(
+        'productos.TurnoCaja', on_delete=models.PROTECT, null=True, blank=True, editable=False,
+        related_name='pagos', help_text="Turno de caja en que se cobró (pagos de tienda)",
+    )
+    turno_reembolso = models.ForeignKey(
+        'productos.TurnoCaja', on_delete=models.PROTECT, null=True, blank=True, editable=False,
+        related_name='pagos_reembolsados', help_text="Turno que entregó el reembolso en efectivo",
+    )
     registrado_por = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
         related_name='pagos_registrados',
@@ -119,8 +127,12 @@ class Pago(models.Model):
         """
         Confirma el pago. Si con él la venta queda pagada, descuenta el stock.
         Confirmar dos veces el mismo pago no tiene efecto la segunda vez:
-        devuelve False y no cambia nada.
+        devuelve False y no cambia nada. En la tienda exige el turno de caja
+        abierto de `usuario` y el pago queda en ese turno.
         """
+        from .caja import TurnoCaja
+        from .ventas import Venta
+
         with transaction.atomic():
             pago = Pago.objects.select_for_update().get(pk=self.pk)
             if pago.estado == self.Estado.CONFIRMADO:
@@ -130,12 +142,15 @@ class Pago(models.Model):
                 raise ValidationError(
                     f"Solo se puede confirmar un pago pendiente (este está {pago.get_estado_display().lower()})."
                 )
+            if pago.venta.canal == Venta.Canal.TIENDA:
+                # Cobrar en la tienda exige un turno de caja abierto
+                pago.turno = TurnoCaja.exigir_abierto(usuario)
             if pago.metodo == self.Metodo.SALDO_A_FAVOR:
                 pago._descontar_del_vale()
             pago.estado = self.Estado.CONFIRMADO
             pago.fecha_confirmacion = timezone.now()
             pago.confirmado_por = usuario
-            pago.save(update_fields=['estado', 'fecha_confirmacion', 'confirmado_por'])
+            pago.save(update_fields=['estado', 'fecha_confirmacion', 'confirmado_por', 'turno'])
             pago.venta.registrar_pago_confirmado(usuario)
         self.refresh_from_db()
         return True
@@ -180,12 +195,16 @@ class Pago(models.Model):
                 raise ValidationError("Solo se puede reembolsar un pago confirmado.")
             if pago.metodo == self.Metodo.CAMBIO:
                 raise ValidationError("El crédito de un cambio no se reembolsa.")
+            if pago.metodo == self.Metodo.EFECTIVO:
+                # El efectivo sale de la caja de quien lo entrega
+                from .caja import TurnoCaja
+                pago.turno_reembolso = TurnoCaja.exigir_abierto(usuario)
             if pago.metodo == self.Metodo.SALDO_A_FAVOR:
                 # El dinero vuelve al vale de donde salió
                 from .devoluciones import SaldoAFavor
                 SaldoAFavor.objects.filter(pk=pago.saldo_a_favor_id).update(saldo=F('saldo') + pago.monto)
             pago.estado = self.Estado.REEMBOLSADO
-            pago.save(update_fields=['estado'])
+            pago.save(update_fields=['estado', 'turno_reembolso'])
         self.refresh_from_db()
         return True
 

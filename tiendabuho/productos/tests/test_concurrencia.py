@@ -10,7 +10,7 @@ from django.test import TransactionTestCase
 
 from productos.models import DetalleVenta, MovimientoInventario, Variacion, Venta
 
-from .factories import crear_pedido_online, crear_usuario, crear_variacion, crear_venta, registrar_pago
+from .factories import abrir_turno, crear_pedido_online, crear_usuario, crear_variacion, crear_venta, registrar_pago
 
 
 def en_paralelo(*funciones):
@@ -41,11 +41,13 @@ class SobreventaConcurrenteTests(TransactionTestCase):
         v = crear_variacion(stock=1)
         pagos = []
         for nombre in ("caja1", "caja2"):
-            venta = crear_venta(crear_usuario(nombre))
+            cajero = crear_usuario(nombre)
+            abrir_turno(cajero)
+            venta = crear_venta(cajero)
             DetalleVenta.objects.create(venta=venta, variacion=v, cantidad=1)
-            pagos.append(registrar_pago(venta))
+            pagos.append((registrar_pago(venta), cajero))
 
-        resultados = en_paralelo(*(p.confirmar for p in pagos))
+        resultados = en_paralelo(*((lambda p=p, c=c: p.confirmar(c)) for p, c in pagos))
 
         self.assertEqual(sorted(resultados), ['ok', 'sin_stock'])
         self.assertEqual(Variacion.objects.get(pk=v.pk).stock, 0)
@@ -107,3 +109,34 @@ class DevolucionConcurrenteTests(TransactionTestCase):
         self.assertEqual(sorted(resultados), ['ok', 'sin_stock'])  # La segunda: "máximo 0"
         self.assertEqual(Variacion.objects.get(pk=v.pk).stock, 5)
         self.assertEqual(Devolucion.objects.filter(estado='CONFIRMADA').count(), 1)
+
+
+class CajaConcurrenteTests(TransactionTestCase):
+    def test_cerrar_el_turno_mientras_se_cobra(self):
+        from decimal import Decimal
+
+        from django.db.models import Sum
+
+        from productos.models import Pago, TurnoCaja
+
+        cajero = crear_usuario("caja")
+        turno = abrir_turno(cajero, "100000")
+        v = crear_variacion(stock=5)
+        venta = crear_venta(cajero)
+        DetalleVenta.objects.create(venta=venta, variacion=v, cantidad=1)
+        pago = registrar_pago(venta)
+
+        resultados = en_paralelo(
+            lambda: pago.confirmar(cajero),
+            lambda: TurnoCaja.objects.get(pk=turno.pk).cerrar(Decimal('100000'), 'conteo', cajero),
+        )
+
+        self.assertEqual(resultados[1], 'ok')
+        turno = TurnoCaja.objects.get(pk=turno.pk)
+        cobrado = Pago.objects.filter(turno=turno).aggregate(t=Sum('monto'))['t'] or Decimal('0')
+        # El cierre incluye exactamente lo que quedó cobrado en el turno
+        self.assertEqual(turno.efectivo_esperado, Decimal('100000') + cobrado)
+        if resultados[0] == 'ok':
+            self.assertEqual(cobrado, Decimal('119000.00'))
+        else:
+            self.assertEqual(Pago.objects.get(pk=pago.pk).estado, 'PENDIENTE')

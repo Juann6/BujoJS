@@ -14,7 +14,7 @@ from productos.models import (
 )
 
 from .factories import (
-    crear_descuento, crear_pedido_online, crear_producto, crear_usuario, crear_variacion,
+    abrir_turno, crear_descuento, crear_pedido_online, crear_producto, crear_usuario, crear_variacion,
     crear_venta, pagar, registrar_pago,
 )
 
@@ -99,12 +99,14 @@ class VentaEnTiendaTests(TestCase):
 
     def test_un_pago_parcial_no_descuenta_el_stock(self):
         DetalleVenta.objects.create(venta=self.venta, variacion=self.v, cantidad=1)  # 119.000
-        registrar_pago(self.venta, monto="100000").confirmar()
+        cajero = self.venta.vendedor
+        abrir_turno(cajero)
+        registrar_pago(self.venta, monto="100000").confirmar(cajero)
         self.venta.refresh_from_db()
         self.assertEqual(self.venta.estado, Venta.Estado.ABIERTA)
         self.assertEqual(self.venta.saldo_pendiente, Decimal('19000.00'))
         self.assertEqual(stock(self.v), 10)
-        registrar_pago(self.venta, monto="19000", metodo=Pago.Metodo.TARJETA).confirmar()
+        registrar_pago(self.venta, monto="19000", metodo=Pago.Metodo.TARJETA).confirmar(cajero)
         self.venta.refresh_from_db()
         self.assertEqual(self.venta.estado, Venta.Estado.PAGADA)
         self.assertEqual(stock(self.v), 9)
