@@ -83,3 +83,27 @@ class CompraConcurrenteTests(TransactionTestCase):
         self.assertEqual(v.stock, 20)
         self.assertEqual(str(v.costo_promedio), '75000.00')
         self.assertEqual(MovimientoInventario.objects.filter(compra=compra).count(), 1)
+
+
+class DevolucionConcurrenteTests(TransactionTestCase):
+    def test_dos_devoluciones_de_las_mismas_unidades_a_la_vez(self):
+        from productos.models import Devolucion, LineaDevolucion
+
+        from .factories import pagar
+
+        usuario = crear_usuario("caja")
+        v = crear_variacion(stock=5)
+        venta = crear_venta(usuario)
+        detalle = DetalleVenta.objects.create(venta=venta, variacion=v, cantidad=2)
+        pagar(venta)
+        devoluciones = []
+        for _ in range(2):
+            d = Devolucion.objects.create(venta=venta, motivo="x", forma_reembolso='SALDO_A_FAVOR')
+            LineaDevolucion.objects.create(devolucion=d, detalle_venta=detalle, cantidad=2)
+            devoluciones.append(d)
+
+        resultados = en_paralelo(*(lambda d=d: d.confirmar(usuario) for d in devoluciones))
+
+        self.assertEqual(sorted(resultados), ['ok', 'sin_stock'])  # La segunda: "máximo 0"
+        self.assertEqual(Variacion.objects.get(pk=v.pk).stock, 5)
+        self.assertEqual(Devolucion.objects.filter(estado='CONFIRMADA').count(), 1)

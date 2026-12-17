@@ -329,6 +329,15 @@ class Venta(models.Model):
                     f"No se puede cancelar una venta {self.get_estado_display().lower()}."
                     + (" Usa una devolución." if self.estado == self.Estado.ENTREGADA else "")
                 )
+            if self.devoluciones.filter(estado='CONFIRMADA').exists():
+                raise ValidationError(
+                    "Esta venta tiene devoluciones o cambios confirmados: no se cancela, "
+                    "registra otra devolución."
+                )
+            if hasattr(self, 'cambio_de'):
+                raise ValidationError(
+                    "Esta venta es el cambio de otra venta: no se cancela; agrega los productos y ciérrala."
+                )
             campos = {
                 'motivo_cancelacion': motivo, 'fecha_cancelacion': timezone.now(),
                 'cancelada_por': usuario, 'reserva_vence_en': None,

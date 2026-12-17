@@ -11,3 +11,4 @@ from .inventario import MovimientoInventario, mover_stock, unidades_apartadas
 from .ventas import Venta, DetalleVenta
 from .pagos import Pago
 from .compras import Proveedor, Compra, DetalleCompra
+from .devoluciones import SaldoAFavor, Devolucion, LineaDevolucion

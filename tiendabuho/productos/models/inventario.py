@@ -42,6 +42,10 @@ class MovimientoInventario(models.Model):
         'productos.Compra', on_delete=models.PROTECT, null=True, blank=True,
         related_name='movimientos',
     )
+    devolucion = models.ForeignKey(
+        'productos.Devolucion', on_delete=models.PROTECT, null=True, blank=True,
+        related_name='movimientos',
+    )
     fecha = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -109,7 +113,7 @@ def mensaje_sin_unidades(variacion, disponibles, solicitadas):
 
 
 def mover_stock(cambios, tipo, motivo, usuario=None, venta=None, respetar_apartadas=False,
-                compra=None):
+                compra=None, devolucion=None):
     """
     Aplica cambios de stock {variacion_id: delta} y registra un movimiento por
     cada uno. delta < 0 descuenta, delta > 0 suma.
@@ -151,5 +155,6 @@ def mover_stock(cambios, tipo, motivo, usuario=None, venta=None, respetar_aparta
                 variacion_id=vid, tipo=tipo, cantidad=delta,
                 stock_anterior=anterior, stock_nuevo=anterior + delta,
                 motivo=motivo, usuario=usuario, venta=venta, compra=compra,
+                devolucion=devolucion,
             ))
         return movimientos

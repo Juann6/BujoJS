@@ -7,6 +7,7 @@ MARGEN_DEFAULT = Decimal('20.00')
 IVA_DEFAULT = Decimal('19.00')
 UNIDAD_REDONDEO_DEFAULT = Decimal('100.00')
 MINUTOS_RESERVA_DEFAULT = 30
+DIAS_DEVOLUCION_DEFAULT = 30
 COSTO_ENVIO_DEFAULT = Decimal('0.00')
 
 class ConfiguracionSistema(models.Model):
@@ -40,6 +41,12 @@ class ConfiguracionSistema(models.Model):
         default=MINUTOS_RESERVA_DEFAULT,
         validators=[MinValueValidator(1)],
         help_text="Minutos que un pedido en línea aparta las unidades mientras se paga"
+    )
+    dias_devolucion = models.PositiveIntegerField(
+        "días para devoluciones y cambios",
+        default=DIAS_DEVOLUCION_DEFAULT,
+        validators=[MinValueValidator(1)],
+        help_text="Días desde el pago de la venta en los que se aceptan devoluciones y cambios (sin excepciones)",
     )
     costo_envio_fijo = models.DecimalField(
         max_digits=12,
@@ -122,6 +129,10 @@ def unidad_redondeo_actual():
 
 def minutos_reserva_actual():
     return _valor_configurado('minutos_reserva', MINUTOS_RESERVA_DEFAULT)
+
+
+def dias_devolucion_actual():
+    return _valor_configurado('dias_devolucion', DIAS_DEVOLUCION_DEFAULT)
 
 
 def costo_envio_para(total_productos):
