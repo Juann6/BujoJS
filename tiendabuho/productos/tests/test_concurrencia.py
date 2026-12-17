@@ -1,0 +1,66 @@
+"""
+Sobreventa con operaciones simultáneas reales (hilos con conexiones distintas
+a PostgreSQL). Comprueba que select_for_update serializa el acceso al stock.
+"""
+import threading
+
+from django.core.exceptions import ValidationError
+from django.db import connection
+from django.test import TransactionTestCase
+
+from productos.models import DetalleVenta, MovimientoInventario, Variacion, Venta
+
+from .factories import crear_pedido_online, crear_usuario, crear_variacion, crear_venta, registrar_pago
+
+
+def en_paralelo(*funciones):
+    """Ejecuta las funciones a la vez y devuelve 'ok' o el tipo de error de cada una."""
+    barrera = threading.Barrier(len(funciones))
+    resultados = [None] * len(funciones)
+
+    def correr(i, funcion):
+        try:
+            barrera.wait()
+            funcion()
+            resultados[i] = 'ok'
+        except ValidationError:
+            resultados[i] = 'sin_stock'
+        finally:
+            connection.close()
+
+    hilos = [threading.Thread(target=correr, args=(i, f)) for i, f in enumerate(funciones)]
+    for h in hilos:
+        h.start()
+    for h in hilos:
+        h.join(timeout=30)
+    return resultados
+
+
+class SobreventaConcurrenteTests(TransactionTestCase):
+    def test_dos_cajas_cobran_la_ultima_unidad_a_la_vez(self):
+        v = crear_variacion(stock=1)
+        pagos = []
+        for nombre in ("caja1", "caja2"):
+            venta = crear_venta(crear_usuario(nombre))
+            DetalleVenta.objects.create(venta=venta, variacion=v, cantidad=1)
+            pagos.append(registrar_pago(venta))
+
+        resultados = en_paralelo(*(p.confirmar for p in pagos))
+
+        self.assertEqual(sorted(resultados), ['ok', 'sin_stock'])
+        self.assertEqual(Variacion.objects.get(pk=v.pk).stock, 0)
+        self.assertEqual(Venta.objects.filter(estado=Venta.Estado.PAGADA).count(), 1)
+        self.assertEqual(MovimientoInventario.objects.filter(tipo='VENTA').count(), 1)
+
+    def test_dos_pedidos_en_linea_apartan_la_ultima_unidad_a_la_vez(self):
+        v = crear_variacion(stock=1)
+        pedidos = [crear_pedido_online(), crear_pedido_online()]
+
+        resultados = en_paralelo(*(
+            (lambda p=p: DetalleVenta.objects.create(venta=p, variacion=v, cantidad=1))
+            for p in pedidos
+        ))
+
+        self.assertEqual(sorted(resultados), ['ok', 'sin_stock'])
+        self.assertEqual(DetalleVenta.objects.count(), 1)
+        self.assertEqual(Variacion.objects.get(pk=v.pk).disponibles, 0)

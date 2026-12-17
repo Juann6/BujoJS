@@ -1,365 +1,491 @@
+"""
+Ventas en dos canales: en línea (ONLINE) y en la tienda física (TIENDA).
+
+Flujo:
+- TIENDA: ABIERTA (no aparta unidades) -> PAGADA (se descuenta el stock al
+  cobrar) -> ENTREGADA.
+- ONLINE: PENDIENTE_PAGO (aparta unidades hasta que vence la reserva) ->
+  PAGADA (se descuenta el stock) -> ENVIADA -> ENTREGADA.
+  Si la reserva vence sin pago, el pedido pasa a VENCIDA. Si el pago llega
+  tarde y hay unidades, se acepta; si no, queda REQUIERE_REEMBOLSO.
+- Las ventas no se borran: se cancelan con un motivo, hasta antes de
+  entregarse. Si el stock ya se había descontado, vuelve una sola vez.
+
+El servidor calcula siempre precios y totales; los precios, el IVA, el
+descuento y el costo quedan congelados en cada detalle.
+"""
 from collections import defaultdict
+from datetime import timedelta
 from decimal import Decimal, ROUND_HALF_UP
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import MinValueValidator
 from django.db import models, transaction
-from django.db.models import F
-from django.db.models.signals import pre_delete, post_delete
+from django.db.models import Q, Sum
+from django.db.models.signals import post_delete
 from django.dispatch import receiver
 from django.utils import timezone
 
+from .configuracion import costo_envio_para, minutos_reserva_actual
+from .inventario import (
+    MovimientoInventario, bloquear_variaciones, mensaje_sin_unidades, mover_stock,
+    unidades_apartadas,
+)
 from .variacion import Variacion
 
-# ========== OPCIONES FIJAS ==========
 TIPO_ENVIO = [
-    ('LOCAL', 'Local / Recogida'),
+    ('LOCAL', 'Recoger en tienda'),
     ('ENVIO', 'Envío a domicilio'),
 ]
-ESTADO_CANCELADA = 'CANCELADA'
-ESTADO_VENTA = [
-    ('PENDIENTE', 'Pendiente'),
-    ('CONFIRMADA', 'Confirmada'),
-    ('ENVIADA', 'Enviada'),
-    ('ENTREGADA', 'Entregada'),
-    (ESTADO_CANCELADA, 'Cancelada'),
-]
+
+MENSAJE_NO_SE_BORRA = "Las ventas no se borran: cancélalas con un motivo."
 
 
-# ========== MOVIMIENTOS DE STOCK ==========
-#
-# Regla: los detalles de una venta NO cancelada "tienen reservado" su stock.
-# - Crear/editar un detalle descuenta (o devuelve) solo la diferencia.
-# - Cancelar la venta devuelve todo; reactivarla lo vuelve a descontar.
-# - Borrar un detalle o la venta devuelve el stock solo si la venta no
-#   estaba cancelada (así nunca se devuelve dos veces).
-#
-# Todo se hace dentro de transaction.atomic() bloqueando las filas con
-# select_for_update(), y además el descuento usa un UPDATE condicional
-# (stock >= cantidad), de modo que dos ventas simultáneas no pueden dejar
-# el stock en negativo.
-
-def _mensaje_stock_insuficiente(variacion, disponible, solicitado):
-    return (
-        f"Stock insuficiente para {variacion}. "
-        f"Disponible: {disponible}, Solicitado: {solicitado}"
-    )
-
-
-def aplicar_movimientos_stock(movimientos):
-    """
-    Aplica movimientos de stock {variacion_id: delta}.
-    delta < 0 descuenta, delta > 0 devuelve.
-
-    Debe llamarse dentro de transaction.atomic(). Valida TODOS los
-    movimientos antes de aplicar alguno; si falta stock lanza
-    ValidationError y no modifica nada.
-    """
-    movimientos = {vid: d for vid, d in movimientos.items() if d}
-    if not movimientos:
-        return
-
-    # Bloquear en orden de pk para evitar deadlocks entre transacciones.
-    bloqueadas = {
-        v.pk: v
-        for v in Variacion.objects.select_for_update()
-        .select_related('producto', 'color', 'talla')
-        .filter(pk__in=movimientos.keys())
-        .order_by('pk')
-    }
-
-    errores = [
-        _mensaje_stock_insuficiente(bloqueadas[vid], bloqueadas[vid].stock, -delta)
-        for vid, delta in movimientos.items()
-        if delta < 0 and bloqueadas[vid].stock < -delta
-    ]
-    if errores:
-        raise ValidationError(errores, code='stock_insuficiente')
-
-    for vid, delta in movimientos.items():
-        if delta < 0:
-            actualizadas = Variacion.objects.filter(
-                pk=vid, stock__gte=-delta
-            ).update(stock=F('stock') + delta)
-            if not actualizadas:  # Red de seguridad (no debería ocurrir con el bloqueo)
-                v = bloqueadas[vid]
-                raise ValidationError(
-                    _mensaje_stock_insuficiente(v, v.stock, -delta),
-                    code='stock_insuficiente',
-                )
-        else:
-            Variacion.objects.filter(pk=vid).update(stock=F('stock') + delta)
+class VentaQuerySet(models.QuerySet):
+    def delete(self):
+        raise ValidationError(MENSAJE_NO_SE_BORRA)
 
 
 # ========== MODELO CABEZA: VENTA ==========
 class Venta(models.Model):
-    # Datos del cliente
+    class Canal(models.TextChoices):
+        ONLINE = 'ONLINE', 'En línea'
+        TIENDA = 'TIENDA', 'Tienda física'
+
+    class Estado(models.TextChoices):
+        ABIERTA = 'ABIERTA', 'Abierta'
+        PENDIENTE_PAGO = 'PENDIENTE_PAGO', 'Pendiente de pago'
+        PAGADA = 'PAGADA', 'Pagada'
+        ENVIADA = 'ENVIADA', 'Enviada'
+        ENTREGADA = 'ENTREGADA', 'Entregada'
+        VENCIDA = 'VENCIDA', 'Vencida'
+        REQUIERE_REEMBOLSO = 'REQUIERE_REEMBOLSO', 'Requiere reembolso'
+        CANCELADA = 'CANCELADA', 'Cancelada'
+
+    # Estados en los que todavía se pueden cambiar los productos
+    ESTADOS_EDITABLES = {Estado.ABIERTA, Estado.PENDIENTE_PAGO}
+    # Estados en los que se pueden registrar pagos nuevos
+    ESTADOS_QUE_ACEPTAN_PAGOS = {Estado.ABIERTA, Estado.PENDIENTE_PAGO, Estado.VENCIDA}
+    # Se puede cancelar hasta antes de entregar
+    ESTADOS_CANCELABLES = {
+        Estado.ABIERTA, Estado.PENDIENTE_PAGO, Estado.VENCIDA,
+        Estado.REQUIERE_REEMBOLSO, Estado.PAGADA, Estado.ENVIADA,
+    }
+
+    canal = models.CharField(max_length=10, choices=Canal.choices, default=Canal.TIENDA)
+    estado = models.CharField(max_length=20, choices=Estado.choices, default=Estado.ABIERTA)
+
+    # Cliente: la cuenta es opcional; los datos se guardan copiados en la venta
+    cliente = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='pedidos', help_text="Cuenta del cliente (opcional)",
+    )
     nombre_cliente = models.CharField(max_length=150)
-    contacto_cliente = models.CharField(
-        max_length=150,
-        blank=True,
-        help_text="Teléfono o correo del cliente"
-    )
+    email_cliente = models.EmailField(blank=True)
+    telefono_cliente = models.CharField(max_length=30, blank=True)
 
-    # Datos de la venta
-    fecha_venta = models.DateTimeField(default=timezone.now)
+    # Vendedor: obligatorio en tienda, vacío en línea
     vendedor = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
-        on_delete=models.PROTECT,
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True,
         related_name='ventas_realizadas',
-        help_text="Usuario admin que realizó la venta"
-    )
-    estado = models.CharField(
-        max_length=15,
-        choices=ESTADO_VENTA,
-        default='PENDIENTE'
-    )
-    tipo_envio = models.CharField(
-        max_length=10,
-        choices=TIPO_ENVIO,
-        default='LOCAL'
+        help_text="Obligatorio en ventas de tienda; vacío en pedidos en línea",
     )
 
-    # Campos calculados (se actualizan automáticamente)
+    fecha_venta = models.DateTimeField(default=timezone.now)
+
+    # Entrega
+    tipo_envio = models.CharField(max_length=10, choices=TIPO_ENVIO, default='LOCAL')
+    direccion_envio = models.CharField(max_length=255, blank=True)
+    ciudad_envio = models.CharField(max_length=100, blank=True)
+
+    # Totales (los calcula el servidor)
     subtotal = models.DecimalField(
-        max_digits=12,
-        decimal_places=2,
-        default=Decimal('0.00'),
-        editable=False,
-        help_text="Suma de todos los detalles de la venta"
+        max_digits=12, decimal_places=2, default=Decimal('0.00'), editable=False,
+        help_text="Suma de los productos sin IVA",
     )
     total_iva = models.DecimalField(
-        max_digits=12,
-        decimal_places=2,
-        default=Decimal('0.00'),
-        editable=False
+        max_digits=12, decimal_places=2, default=Decimal('0.00'), editable=False,
+    )
+    costo_envio = models.DecimalField(
+        max_digits=12, decimal_places=2, default=Decimal('0.00'), editable=False,
+        help_text="Sin IVA; se suma aparte",
     )
     total_venta = models.DecimalField(
-        max_digits=12,
-        decimal_places=2,
-        default=Decimal('0.00'),
-        editable=False,
-        help_text="Total final de la venta (subtotal + IVA)"
+        max_digits=12, decimal_places=2, default=Decimal('0.00'), editable=False,
+        help_text="Subtotal + IVA + envío",
     )
 
-    # Notas opcionales
-    notas = models.TextField(
-        blank=True,
-        help_text="Notas adicionales de la venta"
+    # Reserva (pedidos en línea) y stock
+    reserva_vence_en = models.DateTimeField(null=True, blank=True, editable=False)
+    stock_descontado = models.BooleanField(default=False, editable=False)
+    fecha_pago = models.DateTimeField(null=True, blank=True, editable=False)
+
+    # Cancelación
+    motivo_cancelacion = models.TextField(blank=True, editable=False)
+    fecha_cancelacion = models.DateTimeField(null=True, blank=True, editable=False)
+    cancelada_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='ventas_canceladas', editable=False,
     )
 
-    # Auditoría
+    notas = models.TextField(blank=True, help_text="Notas adicionales de la venta")
+
     fecha_creacion = models.DateTimeField(auto_now_add=True)
     fecha_actualizacion = models.DateTimeField(auto_now=True)
+
+    objects = VentaQuerySet.as_manager()
 
     class Meta:
         verbose_name = "Venta"
         verbose_name_plural = "Ventas"
         ordering = ['-fecha_venta']
+        constraints = [
+            models.CheckConstraint(
+                condition=(
+                    Q(canal='TIENDA', vendedor__isnull=False)
+                    | Q(canal='ONLINE', vendedor__isnull=True)
+                ),
+                name='venta_vendedor_segun_canal',
+                violation_error_message="Una venta en tienda exige vendedor y un pedido en línea no lleva vendedor.",
+            ),
+            models.CheckConstraint(
+                condition=~Q(estado='CANCELADA') | ~Q(motivo_cancelacion=''),
+                name='venta_cancelada_con_motivo',
+            ),
+        ]
 
-    # ========== MÉTODOS ==========
+    # ========== VALIDACIÓN ==========
+
+    def clean(self):
+        super().clean()
+        errores = {}
+        if self.canal == self.Canal.TIENDA:
+            if not self.vendedor_id:
+                errores['vendedor'] = "Una venta en tienda exige vendedor."
+        else:
+            if self.vendedor_id:
+                errores['vendedor'] = "Un pedido en línea no lleva vendedor."
+            for campo, nombre in (
+                ('nombre_cliente', 'el nombre'), ('email_cliente', 'el correo'),
+                ('telefono_cliente', 'el teléfono'),
+            ):
+                if not (getattr(self, campo) or '').strip():
+                    errores[campo] = f"Un pedido en línea exige {nombre} del cliente."
+        if self.tipo_envio == 'ENVIO':
+            if not self.direccion_envio.strip():
+                errores['direccion_envio'] = "El envío a domicilio exige dirección."
+            if not self.ciudad_envio.strip():
+                errores['ciudad_envio'] = "El envío a domicilio exige ciudad."
+        if errores:
+            raise ValidationError(errores)
+
+    # ========== GUARDAR (sin cambios de estado sueltos) ==========
+
+    def save(self, *args, **kwargs):
+        if self.pk is None:
+            if self.canal == self.Canal.ONLINE:
+                self.estado = self.Estado.PENDIENTE_PAGO
+                self.reserva_vence_en = timezone.now() + timedelta(minutes=minutos_reserva_actual())
+            else:
+                self.estado = self.Estado.ABIERTA
+        elif not getattr(self, '_cambio_de_estado_permitido', False):
+            estado_guardado = Venta.objects.filter(pk=self.pk).values_list('estado', flat=True).first()
+            if estado_guardado is not None and estado_guardado != self.estado:
+                raise ValidationError(
+                    "El estado de una venta solo cambia con sus acciones "
+                    "(cobrar, confirmar pago, enviar, entregar o cancelar)."
+                )
+        if self.pk and self.estado in self.ESTADOS_EDITABLES:
+            self.calcular_totales()
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError(MENSAJE_NO_SE_BORRA)
+
+    def _cambiar_estado(self, nuevo, **campos):
+        self.estado = nuevo
+        for nombre, valor in campos.items():
+            setattr(self, nombre, valor)
+        self._cambio_de_estado_permitido = True
+        try:
+            self.save(update_fields=['estado', 'fecha_actualizacion', *campos.keys()])
+        finally:
+            self._cambio_de_estado_permitido = False
+
+    def _bloquear(self):
+        """Bloquea la fila y recarga el estado guardado (dentro de transaction.atomic)."""
+        actual = Venta.objects.select_for_update().get(pk=self.pk)
+        for campo in ('estado', 'stock_descontado', 'reserva_vence_en', 'total_venta'):
+            setattr(self, campo, getattr(actual, campo))
+
+    # ========== TOTALES ==========
 
     @property
     def esta_cancelada(self):
-        return self.estado == ESTADO_CANCELADA
+        return self.estado == self.Estado.CANCELADA
+
+    @property
+    def es_editable(self):
+        return self.estado in self.ESTADOS_EDITABLES
+
+    @property
+    def reserva_activa(self):
+        return (
+            self.canal == self.Canal.ONLINE
+            and self.estado == self.Estado.PENDIENTE_PAGO
+            and self.reserva_vence_en is not None
+            and self.reserva_vence_en > timezone.now()
+        )
 
     def _redondear(self, valor):
         return valor.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
 
     def calcular_totales(self):
-        """Recalcula subtotal, IVA y total basado en los detalles"""
-        detalles = self.detalles.all()
-
+        """Recalcula subtotal, IVA, envío y total con los precios congelados de los detalles."""
         subtotal = Decimal('0.00')
         total_iva = Decimal('0.00')
-
-        for detalle in detalles:
-            subtotal += detalle.precio_sin_iva * detalle.cantidad
-            total_iva += detalle.iva_monto * detalle.cantidad
-
+        if self.pk:
+            for detalle in self.detalles.all():
+                subtotal += detalle.precio_sin_iva * detalle.cantidad
+                total_iva += detalle.iva_monto * detalle.cantidad
         self.subtotal = self._redondear(subtotal)
         self.total_iva = self._redondear(total_iva)
-        self.total_venta = self._redondear(self.subtotal + self.total_iva)
+        productos = self.subtotal + self.total_iva
+        if self.tipo_envio == 'ENVIO' and productos > 0:
+            self.costo_envio = self._redondear(costo_envio_para(productos))
+        else:
+            self.costo_envio = Decimal('0.00')
+        self.total_venta = self._redondear(productos + self.costo_envio)
 
     def actualizar_totales(self):
-        """
-        Recalcula y guarda SOLO los totales (sin pasar por save()), para no
-        pisar otros campos con valores en memoria desactualizados.
-        """
+        """Recalcula y guarda solo los totales. Después de pagar, quedan congelados."""
+        estado = Venta.objects.filter(pk=self.pk).values_list('estado', flat=True).first()
+        if estado not in self.ESTADOS_EDITABLES:
+            return
         self.calcular_totales()
         Venta.objects.filter(pk=self.pk).update(
-            subtotal=self.subtotal,
-            total_iva=self.total_iva,
-            total_venta=self.total_venta,
+            subtotal=self.subtotal, total_iva=self.total_iva,
+            costo_envio=self.costo_envio, total_venta=self.total_venta,
         )
 
-    def _movimientos_de_detalles(self, signo):
-        """{variacion_id: signo * cantidad} sumando todos los detalles guardados."""
-        movimientos = defaultdict(int)
-        for variacion_id, cantidad in self.detalles.values_list('variacion_id', 'cantidad'):
-            movimientos[variacion_id] += signo * cantidad
-        return movimientos
+    @property
+    def total_pagado(self):
+        from .pagos import Pago
+        total = self.pagos.filter(estado=Pago.Estado.CONFIRMADO).aggregate(t=Sum('monto'))['t']
+        return total or Decimal('0.00')
 
-    def save(self, *args, **kwargs):
+    @property
+    def saldo_pendiente(self):
+        return max(self.total_venta - self.total_pagado, Decimal('0.00'))
+
+    def _cantidades_por_variacion(self):
+        cantidades = defaultdict(int)
+        for variacion_id, cantidad in self.detalles.values_list('variacion_id', 'cantidad'):
+            cantidades[variacion_id] += cantidad
+        return cantidades
+
+    # ========== ACCIONES ==========
+
+    def registrar_pago_confirmado(self, usuario=None):
+        """
+        Lo llama Pago.confirmar(). Si los pagos confirmados cubren el total,
+        la venta queda PAGADA y se descuenta el stock.
+        """
         with transaction.atomic():
-            if self.pk:
-                estado_anterior = (
-                    Venta.objects.select_for_update()
-                    .filter(pk=self.pk)
-                    .values_list('estado', flat=True)
-                    .first()
+            self._bloquear()
+            if self.estado not in self.ESTADOS_QUE_ACEPTAN_PAGOS:
+                return
+            if not self.detalles.exists() or self.total_pagado < self.total_venta:
+                return  # Pago parcial: la venta sigue pendiente
+            cantidades = self._cantidades_por_variacion()
+            try:
+                with transaction.atomic():
+                    mover_stock(
+                        {vid: -cant for vid, cant in cantidades.items()},
+                        MovimientoInventario.Tipo.VENTA,
+                        f"Venta #{self.pk} ({self.get_canal_display().lower()})",
+                        usuario=usuario, venta=self, respetar_apartadas=True,
+                    )
+            except ValidationError:
+                if self.canal == self.Canal.TIENDA:
+                    raise  # En tienda no se puede cobrar sin unidades
+                # En línea el dinero ya llegó: queda para que un administrador reembolse
+                self._cambiar_estado(self.Estado.REQUIERE_REEMBOLSO, reserva_vence_en=None)
+                return
+            self._cambiar_estado(
+                self.Estado.PAGADA, stock_descontado=True,
+                fecha_pago=timezone.now(), reserva_vence_en=None,
+            )
+
+    def cancelar(self, motivo, usuario=None):
+        motivo = (motivo or '').strip()
+        if not motivo:
+            raise ValidationError("Para cancelar una venta hay que indicar el motivo.")
+        with transaction.atomic():
+            self._bloquear()
+            if self.estado not in self.ESTADOS_CANCELABLES:
+                raise ValidationError(
+                    f"No se puede cancelar una venta {self.get_estado_display().lower()}."
+                    + (" Usa una devolución." if self.estado == self.Estado.ENTREGADA else "")
                 )
-                if estado_anterior is not None:
-                    era_cancelada = estado_anterior == ESTADO_CANCELADA
-                    if not era_cancelada and self.esta_cancelada:
-                        # Cancelar: devolver todo el stock (una sola vez)
-                        aplicar_movimientos_stock(self._movimientos_de_detalles(+1))
-                    elif era_cancelada and not self.esta_cancelada:
-                        # Reactivar: volver a descontar el stock
-                        aplicar_movimientos_stock(self._movimientos_de_detalles(-1))
-                self.calcular_totales()
-            super().save(*args, **kwargs)
+            campos = {
+                'motivo_cancelacion': motivo, 'fecha_cancelacion': timezone.now(),
+                'cancelada_por': usuario, 'reserva_vence_en': None,
+            }
+            if self.stock_descontado:
+                # Las unidades regresan una sola vez (stock_descontado pasa a False)
+                mover_stock(
+                    {vid: cant for vid, cant in self._cantidades_por_variacion().items()},
+                    MovimientoInventario.Tipo.DEVOLUCION,
+                    f"Cancelación de la venta #{self.pk}: {motivo}"[:255],
+                    usuario=usuario, venta=self,
+                )
+                campos['stock_descontado'] = False
+            self._cambiar_estado(self.Estado.CANCELADA, **campos)
+
+    def marcar_enviada(self, usuario=None):
+        with transaction.atomic():
+            self._bloquear()
+            if self.estado != self.Estado.PAGADA:
+                raise ValidationError("Solo se puede enviar una venta pagada.")
+            if self.tipo_envio != 'ENVIO':
+                raise ValidationError("Esta venta es para recoger en tienda: márcala como entregada.")
+            self._cambiar_estado(self.Estado.ENVIADA)
+
+    def marcar_entregada(self, usuario=None):
+        with transaction.atomic():
+            self._bloquear()
+            if self.estado not in (self.Estado.PAGADA, self.Estado.ENVIADA):
+                raise ValidationError("Solo se puede entregar una venta pagada o enviada.")
+            self._cambiar_estado(self.Estado.ENTREGADA)
+
+    @classmethod
+    def marcar_reservas_vencidas(cls, ahora=None):
+        """
+        Pasa a VENCIDA los pedidos en línea cuya reserva ya venció. Las
+        unidades ya no contaban como apartadas; esto solo actualiza el estado.
+        """
+        ahora = ahora or timezone.now()
+        return cls.objects.filter(
+            canal=cls.Canal.ONLINE, estado=cls.Estado.PENDIENTE_PAGO,
+            reserva_vence_en__lte=ahora,
+        ).update(estado=cls.Estado.VENCIDA, fecha_actualizacion=ahora)
 
     def __str__(self):
         return f"Venta #{self.pk} - {self.nombre_cliente} - {self.fecha_venta.strftime('%d/%m/%Y')}"
 
 
 # ========== MODELO HIJO: DETALLE DE VENTA ==========
+MENSAJE_DETALLE_CERRADO = "No se pueden quitar productos de una venta que ya no está abierta."
+
+
+class DetalleVentaQuerySet(models.QuerySet):
+    def delete(self):
+        # Se valida ANTES de borrar (un error dentro del borrado rompería la transacción)
+        if self.exclude(venta__estado__in=Venta.ESTADOS_EDITABLES).exists():
+            raise ValidationError(MENSAJE_DETALLE_CERRADO)
+        return super().delete()
+
+
 class DetalleVenta(models.Model):
-    # Enlace a la venta padre
-    venta = models.ForeignKey(
-        Venta,
-        on_delete=models.CASCADE,
-        related_name='detalles'
-    )
-
-    # Enlace a la variación vendida (producto + color + talla)
-    variacion = models.ForeignKey(
-        Variacion,
-        on_delete=models.PROTECT,
-        related_name='detalles_venta'
-    )
-
-    # Cantidad vendida
+    venta = models.ForeignKey(Venta, on_delete=models.CASCADE, related_name='detalles')
+    variacion = models.ForeignKey(Variacion, on_delete=models.PROTECT, related_name='detalles_venta')
     cantidad = models.PositiveIntegerField(
-        default=1,
-        validators=[MinValueValidator(1)],
-        help_text="Cantidad de unidades vendidas"
+        default=1, validators=[MinValueValidator(1)], help_text="Cantidad de unidades vendidas"
     )
 
-    # Precios CONGELADOS al momento de la venta
-    # (si el precio cambia después, la venta mantiene el precio original)
+    # Valores CONGELADOS al agregar el producto (no cambian después)
     precio_sin_iva = models.DecimalField(
-        max_digits=12,
-        decimal_places=2,
-        default=Decimal('0.00'),
-        editable=False,
-        help_text="Precio sin IVA al momento de la venta"
+        max_digits=12, decimal_places=2, default=Decimal('0.00'), editable=False,
+        help_text="Precio unitario sin IVA, ya con descuento",
+    )
+    descuento_unitario = models.DecimalField(
+        max_digits=12, decimal_places=2, default=Decimal('0.00'), editable=False,
+        help_text="Descuento por unidad aplicado al precio base",
     )
     iva_porcentaje = models.DecimalField(
-        max_digits=5,
-        decimal_places=2,
-        default=Decimal('0.00'),
-        editable=False,
-        help_text="Porcentaje de IVA al momento de la venta"
+        max_digits=5, decimal_places=2, default=Decimal('0.00'), editable=False,
     )
     iva_monto = models.DecimalField(
-        max_digits=12,
-        decimal_places=2,
-        default=Decimal('0.00'),
-        editable=False,
-        help_text="Monto de IVA al momento de la venta"
+        max_digits=12, decimal_places=2, default=Decimal('0.00'), editable=False,
+        help_text="IVA por unidad",
     )
     precio_final = models.DecimalField(
-        max_digits=12,
-        decimal_places=2,
-        default=Decimal('0.00'),
-        editable=False,
-        help_text="Precio final por unidad al momento de la venta"
+        max_digits=12, decimal_places=2, default=Decimal('0.00'), editable=False,
+        help_text="Precio final por unidad",
     )
+    costo_unitario = models.DecimalField(
+        max_digits=12, decimal_places=2, default=Decimal('0.00'), editable=False,
+        help_text="Costo por unidad al momento de la venta",
+    )
+
+    objects = DetalleVentaQuerySet.as_manager()
 
     class Meta:
         verbose_name = "Detalle de Venta"
         verbose_name_plural = "Detalles de Venta"
 
-    # ========== MÉTODOS ==========
-
-    def _redondear(self, valor):
-        return valor.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
-
     def _congelar_precios(self):
-        """Copia los precios actuales de la variación al detalle"""
-        # subtotal = precio sin IVA YA con el descuento aplicado.
-        # (precio_venta_base es antes del descuento: cobraba de más)
-        self.precio_sin_iva = self.variacion.subtotal
-        self.iva_porcentaje = self.variacion.iva_porcentaje
-        self.iva_monto = self.variacion.iva_monto
-        self.precio_final = self.variacion.precio_final_calculado
+        v = self.variacion
+        self.precio_sin_iva = v.subtotal
+        self.descuento_unitario = v.descuento_monto
+        self.iva_porcentaje = v.iva_porcentaje
+        self.iva_monto = v.iva_monto
+        self.precio_final = v.precio_final_calculado
+        self.costo_unitario = v.costo_total
 
     def save(self, *args, **kwargs):
         with transaction.atomic():
-            # Bloquear la venta: serializa con cancelaciones simultáneas
-            estado_venta = (
-                Venta.objects.select_for_update()
-                .values_list('estado', flat=True)
-                .get(pk=self.venta_id)
-            )
+            venta = Venta.objects.select_for_update().get(pk=self.venta_id)
+            if not venta.es_editable:
+                raise ValidationError(
+                    f"No se pueden cambiar los productos de una venta {venta.get_estado_display().lower()}."
+                )
+            if venta.canal == Venta.Canal.ONLINE and not venta.reserva_activa:
+                raise ValidationError("La reserva de este pedido venció: crea un pedido nuevo.")
 
             anterior = None
             if self.pk:
                 anterior = (
-                    DetalleVenta.objects.select_for_update()
-                    .filter(pk=self.pk)
-                    .values('variacion_id', 'cantidad')
-                    .first()
+                    DetalleVenta.objects.filter(pk=self.pk).values('variacion_id').first()
                 )
 
-            if estado_venta != ESTADO_CANCELADA:
-                movimientos = defaultdict(int)
-                if anterior:
-                    movimientos[anterior['variacion_id']] += anterior['cantidad']
-                movimientos[self.variacion_id] -= self.cantidad
-                aplicar_movimientos_stock(movimientos)
+            # Las unidades de esta venta para la variación no pueden superar las disponibles
+            variacion = bloquear_variaciones([self.variacion_id])[self.variacion_id]
+            apartadas_otros = unidades_apartadas([self.variacion_id], excluir_venta_id=venta.pk)
+            otras_lineas = (
+                DetalleVenta.objects.filter(venta=venta, variacion_id=self.variacion_id)
+                .exclude(pk=self.pk).aggregate(t=Sum('cantidad'))['t'] or 0
+            )
+            disponibles = variacion.stock - apartadas_otros.get(self.variacion_id, 0)
+            if otras_lineas + self.cantidad > disponibles:
+                raise ValidationError(
+                    mensaje_sin_unidades(variacion, disponibles - otras_lineas, self.cantidad),
+                    code='stock_insuficiente',
+                )
 
-            # Congelar precios al crear, o si se cambió a otra variación
             if anterior is None or anterior['variacion_id'] != self.variacion_id:
                 self._congelar_precios()
-
             super().save(*args, **kwargs)
-            self.venta.actualizar_totales()
+            venta.actualizar_totales()
 
-        # Mantener sincronizado el stock del objeto en memoria
-        self.variacion.refresh_from_db(fields=['stock'])
+        # Mantener al día los totales de la venta que tenga cargada quien llamó
+        if 'venta' in self._state.fields_cache:
+            for campo in ('subtotal', 'total_iva', 'costo_envio', 'total_venta'):
+                setattr(self.venta, campo, getattr(venta, campo))
+
+    def delete(self, *args, **kwargs):
+        estado = Venta.objects.filter(pk=self.venta_id).values_list('estado', flat=True).first()
+        if estado is not None and estado not in Venta.ESTADOS_EDITABLES:
+            raise ValidationError(MENSAJE_DETALLE_CERRADO)
+        return super().delete(*args, **kwargs)
 
     def __str__(self):
         return f"{self.variacion} x{self.cantidad} - ${float(self.precio_final):,.0f}"
 
 
-# ========== SEÑALES DE BORRADO ==========
-# Se usan señales (y no solo delete()) porque al borrar una Venta los
-# detalles se borran en cascada y Django NO llama a DetalleVenta.delete();
-# tampoco lo llama con queryset.delete() (acción masiva del admin).
-
-@receiver(pre_delete, sender=DetalleVenta)
-def devolver_stock_al_borrar_detalle(sender, instance, **kwargs):
-    with transaction.atomic():
-        estado_venta = (
-            Venta.objects.select_for_update()
-            .filter(pk=instance.venta_id)
-            .values_list('estado', flat=True)
-            .first()
-        )
-        # Usar los valores guardados, no los que tenga el objeto en memoria
-        guardado = (
-            DetalleVenta.objects.select_for_update()
-            .filter(pk=instance.pk)
-            .values('variacion_id', 'cantidad')
-            .first()
-        )
-        if guardado and estado_venta is not None and estado_venta != ESTADO_CANCELADA:
-            aplicar_movimientos_stock({guardado['variacion_id']: guardado['cantidad']})
-
+# ========== SEÑALES DE BORRADO DE DETALLES ==========
 
 @receiver(post_delete, sender=DetalleVenta)
 def recalcular_totales_al_borrar_detalle(sender, instance, **kwargs):

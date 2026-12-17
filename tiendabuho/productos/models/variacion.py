@@ -1,3 +1,4 @@
+from django.core.exceptions import ValidationError
 from django.db import models, transaction
 from django.core.validators import MinValueValidator, MaxValueValidator
 from decimal import Decimal, ROUND_HALF_UP
@@ -351,9 +352,68 @@ class Variacion(models.Model):
                     .values('precio_compra', 'precio_final')
                     .first()
                 )
-            super().save(*args, **kwargs)
-            if anterior:
+            if anterior is None:
+                # Variación nueva: el stock inicial queda como movimiento de entrada
+                super().save(*args, **kwargs)
+                self._registrar_stock_inicial()
+            else:
+                self._guardar_sin_tocar_stock(*args, **kwargs)
                 self._registrar_cambio_precio(anterior)
+        self._stock_cargado = self.stock
+
+    # ========== STOCK ==========
+    #
+    # El stock solo cambia con movimientos de inventario (mover_stock). Al
+    # editar una variación NO se escribe el stock: así un formulario abierto
+    # con un stock viejo no pisa las ventas que ocurrieron mientras tanto.
+
+    @classmethod
+    def from_db(cls, db, field_names, values):
+        instancia = super().from_db(db, field_names, values)
+        if 'stock' in field_names:
+            instancia._stock_cargado = instancia.stock
+        return instancia
+
+    def _guardar_sin_tocar_stock(self, *args, **kwargs):
+        cargado = getattr(self, '_stock_cargado', None)
+        if cargado is not None and self.stock != cargado:
+            raise ValidationError(
+                "El stock no se edita directamente: registra una entrada o un ajuste "
+                "de inventario (Movimientos de inventario)."
+            )
+        update_fields = kwargs.pop('update_fields', None)
+        if update_fields is None:
+            update_fields = [
+                f.name for f in self._meta.concrete_fields
+                if not f.primary_key and f.name != 'stock'
+            ]
+        else:
+            update_fields = [f for f in update_fields if f != 'stock']
+        super().save(*args, update_fields=update_fields, **kwargs)
+
+    def _registrar_stock_inicial(self):
+        from .inventario import MovimientoInventario
+
+        if self.stock:
+            MovimientoInventario.objects.create(
+                variacion=self,
+                tipo=MovimientoInventario.Tipo.ENTRADA,
+                cantidad=self.stock,
+                stock_anterior=0,
+                stock_nuevo=self.stock,
+                motivo="Stock inicial",
+                usuario=getattr(self, '_usuario_cambio', None),
+            )
+
+    @property
+    def unidades_apartadas(self):
+        from .inventario import unidades_apartadas
+        return unidades_apartadas([self.pk]).get(self.pk, 0) if self.pk else 0
+
+    @property
+    def disponibles(self):
+        """Unidades que se pueden vender: stock - unidades apartadas."""
+        return max(self.stock - self.unidades_apartadas, 0)
 
     def _registrar_cambio_precio(self, anterior):
         from .historial_precio import HistorialPrecio

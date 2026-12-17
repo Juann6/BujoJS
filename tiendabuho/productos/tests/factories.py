@@ -4,7 +4,7 @@ from decimal import Decimal
 from django.contrib.auth import get_user_model
 
 from productos.models import (
-    Categoria, Color, Descuento, Producto, Talla, Variacion, Venta,
+    Categoria, Color, Descuento, Pago, Producto, Talla, Variacion, Venta,
 )
 
 
@@ -45,6 +45,38 @@ def crear_usuario(username="vendedor", staff=False, superuser=False):
     )
 
 
-def crear_venta(vendedor=None, estado='PENDIENTE'):
-    vendedor = vendedor or crear_usuario()
-    return Venta.objects.create(nombre_cliente="Cliente", vendedor=vendedor, estado=estado)
+def crear_venta(vendedor=None, **kwargs):
+    """Venta de TIENDA (queda ABIERTA, sin apartar unidades)."""
+    if vendedor is None:
+        vendedor = crear_usuario(f"vendedor{Venta.objects.count() + 1}")
+    datos = {'nombre_cliente': "Cliente"}
+    datos.update(kwargs)
+    return Venta.objects.create(canal=Venta.Canal.TIENDA, vendedor=vendedor, **datos)
+
+
+def crear_pedido_online(**kwargs):
+    """Pedido EN LÍNEA (queda PENDIENTE_PAGO, aparta unidades)."""
+    datos = {
+        'nombre_cliente': "Cliente en línea", 'email_cliente': "cliente@example.com",
+        'telefono_cliente': "3001234567",
+    }
+    datos.update(kwargs)
+    return Venta.objects.create(canal=Venta.Canal.ONLINE, **datos)
+
+
+def registrar_pago(venta, monto=None, metodo=None, **kwargs):
+    """Registra un pago PENDIENTE (por defecto, por el total de la venta)."""
+    if metodo is None:
+        metodo = Pago.Metodo.EFECTIVO if venta.canal == Venta.Canal.TIENDA else Pago.Metodo.PASARELA
+    venta.refresh_from_db()
+    return Pago.objects.create(
+        venta=venta, metodo=metodo, monto=Decimal(monto) if monto else venta.total_venta, **kwargs
+    )
+
+
+def pagar(venta, usuario=None, **kwargs):
+    """Registra y confirma un pago por el total. Devuelve la venta recargada."""
+    pago = registrar_pago(venta, **kwargs)
+    pago.confirmar(usuario)
+    venta.refresh_from_db()
+    return venta

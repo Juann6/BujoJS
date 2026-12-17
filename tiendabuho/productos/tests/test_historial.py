@@ -56,7 +56,8 @@ class HistorialPrecioTests(TestCase):
         self.assertEqual(HistorialPrecio.objects.get().precio_venta_nuevo, Decimal('105000.00'))
 
     def test_cambios_que_no_afectan_el_precio_no_se_registran(self):
-        self.v.stock = 3
+        from productos.models import Talla
+        self.v.talla = Talla.objects.create(nombre="XL")
         self.v.save()
         self.v.save()
         self.assertFalse(HistorialPrecio.objects.exists())

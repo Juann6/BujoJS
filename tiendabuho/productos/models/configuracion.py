@@ -6,6 +6,8 @@ from decimal import Decimal
 MARGEN_DEFAULT = Decimal('20.00')
 IVA_DEFAULT = Decimal('19.00')
 UNIDAD_REDONDEO_DEFAULT = Decimal('100.00')
+MINUTOS_RESERVA_DEFAULT = 30
+COSTO_ENVIO_DEFAULT = Decimal('0.00')
 
 class ConfiguracionSistema(models.Model):
     """Configuración global del sistema (singleton)"""
@@ -33,6 +35,28 @@ class ConfiguracionSistema(models.Model):
         help_text="El precio final al cliente se redondea al múltiplo más cercano de este valor (0 = sin redondeo)"
     )
     
+    # Pedidos en línea
+    minutos_reserva = models.PositiveIntegerField(
+        default=MINUTOS_RESERVA_DEFAULT,
+        validators=[MinValueValidator(1)],
+        help_text="Minutos que un pedido en línea aparta las unidades mientras se paga"
+    )
+    costo_envio_fijo = models.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        default=COSTO_ENVIO_DEFAULT,
+        validators=[MinValueValidator(Decimal('0.00'))],
+        help_text="Costo de envío a domicilio (sin IVA, se suma aparte al total)"
+    )
+    envio_gratis_desde = models.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(Decimal('0.00'))],
+        help_text="Total de productos (con IVA) desde el cual el envío es gratis. Vacío = nunca es gratis"
+    )
+
     # Alertas
     alerta_margen_bajo = models.DecimalField(
         max_digits=5,
@@ -94,3 +118,20 @@ def iva_por_defecto():
 
 def unidad_redondeo_actual():
     return _valor_configurado('unidad_redondeo', UNIDAD_REDONDEO_DEFAULT)
+
+
+def minutos_reserva_actual():
+    return _valor_configurado('minutos_reserva', MINUTOS_RESERVA_DEFAULT)
+
+
+def costo_envio_para(total_productos):
+    """Costo de envío a domicilio según la configuración (sin IVA)."""
+    datos = (
+        ConfiguracionSistema.objects.filter(pk=1)
+        .values('costo_envio_fijo', 'envio_gratis_desde')
+        .first()
+    ) or {'costo_envio_fijo': COSTO_ENVIO_DEFAULT, 'envio_gratis_desde': None}
+    gratis_desde = datos['envio_gratis_desde']
+    if gratis_desde is not None and total_productos >= gratis_desde:
+        return Decimal('0.00')
+    return datos['costo_envio_fijo']

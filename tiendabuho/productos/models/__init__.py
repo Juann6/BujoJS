@@ -7,4 +7,6 @@ from .variacion import Variacion
 from .imagen import ImagenProducto
 from .historial_precio import HistorialPrecio
 from .configuracion import ConfiguracionSistema
+from .inventario import MovimientoInventario, mover_stock, unidades_apartadas
 from .ventas import Venta, DetalleVenta
+from .pagos import Pago
