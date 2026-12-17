@@ -1,12 +1,20 @@
+import uuid
 from django.core.exceptions import ValidationError
 from django.db import models, transaction
-from django.core.validators import MinValueValidator, MaxValueValidator
+from django.core.validators import MinValueValidator, MaxValueValidator, RegexValidator
 from decimal import Decimal, ROUND_HALF_UP
 from .producto import Producto
 from .color import Color
 from .talla import Talla
 from .descuento import Descuento
 from .configuracion import margen_por_defecto, iva_por_defecto, unidad_redondeo_actual
+
+PREFIJO_SKU = "BUHO-"
+DOS_DECIMALES = Decimal('0.01')
+
+
+def sku_automatico(pk):
+    return f"{PREFIJO_SKU}{pk:06d}"
 
 class Variacion(models.Model):
     # ========== RELACIONES BÁSICAS ==========
@@ -18,8 +26,41 @@ class Variacion(models.Model):
     color = models.ForeignKey(Color, on_delete=models.PROTECT)
     talla = models.ForeignKey(Talla, on_delete=models.PROTECT)
     
+    # ========== IDENTIFICACIÓN ==========
+    sku = models.CharField(
+        "SKU",
+        max_length=40,
+        unique=True,
+        blank=True,
+        validators=[RegexValidator(
+            r'^[A-Za-z0-9][A-Za-z0-9._/-]*$',
+            "El SKU solo puede tener letras, números, punto, guion, guion bajo y barra.",
+        )],
+        help_text=f"Déjalo vacío para generarlo automáticamente ({PREFIJO_SKU}000123). "
+                  "Se guarda en mayúsculas.",
+    )
+    codigo_barras = models.CharField(
+        "código de barras",
+        max_length=64,
+        unique=True,
+        null=True,
+        blank=True,
+        help_text="Opcional. Si se llena, no puede repetirse.",
+    )
+
     # ========== CAMPOS DE ENTRADA (EDITABLES) ==========
     stock = models.PositiveBigIntegerField(default=0)
+
+    # Costo real de las unidades en stock (sin IVA). Lo calculan las compras
+    # recibidas con promedio ponderado; no se edita a mano. Es independiente
+    # de precio_compra, que sigue siendo la base manual del precio de venta.
+    costo_promedio = models.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        default=Decimal('0.00'),
+        editable=False,
+        help_text="Promedio ponderado de las compras recibidas (sin IVA)",
+    )
     
     # Costos Fijos
     costo_fijo_unitario = models.DecimalField(
@@ -128,6 +169,11 @@ class Variacion(models.Model):
         """Costo total = precio compra + costos fijos"""
         return (self.precio_compra or Decimal('0.00')) + (self.costo_fijo_unitario or Decimal('0.00'))
     
+    @property
+    def costo_venta_unitario(self):
+        """Costo de una unidad vendida = costo promedio de compra + costos fijos."""
+        return (self.costo_promedio or Decimal('0.00')) + (self.costo_fijo_unitario or Decimal('0.00'))
+
     @property
     def ganancia_monto(self):
         """Ganancia calculada con MARGEN sobre costo total"""
@@ -343,6 +389,7 @@ class Variacion(models.Model):
         `variacion._usuario_cambio` y `variacion._razon_cambio`
         (el admin asigna el usuario automáticamente).
         """
+        self._normalizar_identificacion()
         self.actualizar_precios()
         with transaction.atomic():
             anterior = None
@@ -353,13 +400,45 @@ class Variacion(models.Model):
                     .first()
                 )
             if anterior is None:
-                # Variación nueva: el stock inicial queda como movimiento de entrada
+                # Variación nueva: el stock inicial se valora al precio de compra
+                # y queda como movimiento de entrada
+                self.costo_promedio = self.precio_compra or Decimal('0.00')
+                generar_sku = not self.sku
+                if generar_sku:
+                    self.sku = f"TMP-{uuid.uuid4().hex[:20].upper()}"
                 super().save(*args, **kwargs)
+                if generar_sku:
+                    self._asignar_sku_automatico()
                 self._registrar_stock_inicial()
             else:
+                if not self.sku:
+                    self.sku = self._sku_libre()
                 self._guardar_sin_tocar_stock(*args, **kwargs)
                 self._registrar_cambio_precio(anterior)
         self._stock_cargado = self.stock
+
+    # ========== SKU Y CÓDIGO DE BARRAS ==========
+
+    def _normalizar_identificacion(self):
+        self.sku = (self.sku or '').strip().upper()
+        self.codigo_barras = (self.codigo_barras or '').strip() or None
+
+    def clean(self):
+        super().clean()
+        self._normalizar_identificacion()
+
+    def _sku_libre(self):
+        """SKU automático de esta variación; si alguien ya lo usa, agrega -2, -3..."""
+        base = sku_automatico(self.pk)
+        sku, n = base, 1
+        while Variacion.objects.filter(sku=sku).exclude(pk=self.pk).exists():
+            n += 1
+            sku = f"{base}-{n}"
+        return sku
+
+    def _asignar_sku_automatico(self):
+        self.sku = self._sku_libre()
+        Variacion.objects.filter(pk=self.pk).update(sku=self.sku)
 
     # ========== STOCK ==========
     #
@@ -381,14 +460,17 @@ class Variacion(models.Model):
                 "El stock no se edita directamente: registra una entrada o un ajuste "
                 "de inventario (Movimientos de inventario)."
             )
+        # El stock y el costo promedio solo los cambian los movimientos y las
+        # compras; un formulario abierto con valores viejos no los pisa.
+        protegidos = {'stock', 'costo_promedio'}
         update_fields = kwargs.pop('update_fields', None)
         if update_fields is None:
             update_fields = [
                 f.name for f in self._meta.concrete_fields
-                if not f.primary_key and f.name != 'stock'
+                if not f.primary_key and f.name not in protegidos
             ]
         else:
-            update_fields = [f for f in update_fields if f != 'stock']
+            update_fields = [f for f in update_fields if f not in protegidos]
         super().save(*args, update_fields=update_fields, **kwargs)
 
     def _registrar_stock_inicial(self):

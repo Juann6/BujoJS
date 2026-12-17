@@ -426,14 +426,14 @@ class DetalleVenta(models.Model):
         verbose_name = "Detalle de Venta"
         verbose_name_plural = "Detalles de Venta"
 
-    def _congelar_precios(self):
-        v = self.variacion
+    def _congelar_precios(self, v):
+        """Copia precio, IVA, descuento y costo de la variación tal como está en la base."""
         self.precio_sin_iva = v.subtotal
         self.descuento_unitario = v.descuento_monto
         self.iva_porcentaje = v.iva_porcentaje
         self.iva_monto = v.iva_monto
         self.precio_final = v.precio_final_calculado
-        self.costo_unitario = v.costo_total
+        self.costo_unitario = v.costo_venta_unitario
 
     def save(self, *args, **kwargs):
         with transaction.atomic():
@@ -466,7 +466,7 @@ class DetalleVenta(models.Model):
                 )
 
             if anterior is None or anterior['variacion_id'] != self.variacion_id:
-                self._congelar_precios()
+                self._congelar_precios(variacion)  # La recién bloqueada, no una copia vieja
             super().save(*args, **kwargs)
             venta.actualizar_totales()
 

@@ -64,3 +64,22 @@ class SobreventaConcurrenteTests(TransactionTestCase):
         self.assertEqual(sorted(resultados), ['ok', 'sin_stock'])
         self.assertEqual(DetalleVenta.objects.count(), 1)
         self.assertEqual(Variacion.objects.get(pk=v.pk).disponibles, 0)
+
+
+class CompraConcurrenteTests(TransactionTestCase):
+    def test_recibir_la_misma_compra_dos_veces_a_la_vez(self):
+        from productos.models import Compra
+
+        from .factories import crear_compra
+
+        v = crear_variacion(stock=10)
+        compra = crear_compra([(v, 10, "80000")])
+        copias = [Compra.objects.get(pk=compra.pk) for _ in range(2)]
+
+        resultados = en_paralelo(*(c.recibir for c in copias))
+
+        self.assertEqual(resultados, ['ok', 'ok'])  # La segunda no hace nada
+        v = Variacion.objects.get(pk=v.pk)
+        self.assertEqual(v.stock, 20)
+        self.assertEqual(str(v.costo_promedio), '75000.00')
+        self.assertEqual(MovimientoInventario.objects.filter(compra=compra).count(), 1)

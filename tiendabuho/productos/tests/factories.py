@@ -4,7 +4,8 @@ from decimal import Decimal
 from django.contrib.auth import get_user_model
 
 from productos.models import (
-    Categoria, Color, Descuento, Pago, Producto, Talla, Variacion, Venta,
+    Categoria, Color, Compra, DetalleCompra, Descuento, Pago, Producto, Proveedor, Talla,
+    Variacion, Venta,
 )
 
 
@@ -80,3 +81,20 @@ def pagar(venta, usuario=None, **kwargs):
     pago.confirmar(usuario)
     venta.refresh_from_db()
     return venta
+
+
+def crear_proveedor(nombre="Textiles Andinos", **kwargs):
+    return Proveedor.objects.create(nombre=nombre, **kwargs)
+
+
+def crear_compra(lineas=(), proveedor=None, **kwargs):
+    """Compra en BORRADOR. lineas: [(variacion, cantidad, costo_unitario sin IVA), ...]"""
+    if proveedor is None:
+        proveedor, _ = Proveedor.objects.get_or_create(nombre="Textiles Andinos")
+    compra = Compra.objects.create(proveedor=proveedor, **kwargs)
+    for variacion, cantidad, costo in lineas:
+        DetalleCompra.objects.create(
+            compra=compra, variacion=variacion, cantidad=cantidad, costo_unitario=Decimal(costo),
+        )
+    compra.refresh_from_db()
+    return compra

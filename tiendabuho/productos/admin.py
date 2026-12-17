@@ -11,6 +11,7 @@ from .models import (
     Categoria, Descuento, Producto, Color, Talla,
     Variacion, ImagenProducto, HistorialPrecio, ConfiguracionSistema,
     Venta, DetalleVenta, Pago, MovimientoInventario, mover_stock, unidades_apartadas,
+    Proveedor, Compra, DetalleCompra,
 )
 from .models.inventario import mensaje_sin_unidades
 
@@ -123,6 +124,35 @@ class ImagenProductoInline(admin.TabularInline):
 def es_administrador(request):
     usuario = request.user
     return usuario.is_superuser or getattr(usuario, 'rol', None) == 'ADMINISTRADOR'
+
+
+class AccionesSegurasMixin:
+    def _ejecutar(self, request, accion, *args):
+        """Ejecuta una acción del modelo y muestra el error como mensaje, no como error 500."""
+        try:
+            accion(*args)
+            return True
+        except ValidationError as e:
+            self.message_user(request, " ".join(e.messages), level=messages.ERROR)
+            return False
+
+
+class SoloAdministradoresMixin:
+    """Secciones con costos: solo las ven los administradores."""
+    def has_module_permission(self, request):
+        return es_administrador(request) and super().has_module_permission(request)
+
+    def has_view_permission(self, request, obj=None):
+        return es_administrador(request) and super().has_view_permission(request, obj)
+
+    def has_add_permission(self, request, *args):
+        return es_administrador(request) and super().has_add_permission(request, *args)
+
+    def has_change_permission(self, request, obj=None):
+        return es_administrador(request) and super().has_change_permission(request, obj)
+
+    def has_delete_permission(self, request, obj=None):
+        return es_administrador(request) and super().has_delete_permission(request, obj)
 
 
 class DetalleVentaInlineFormSet(BaseInlineFormSet):
@@ -497,6 +527,7 @@ class VariacionAdmin(admin.ModelAdmin):
     
     list_display = (
         'producto', 
+        'sku',
         'color_con_muestra', 
         'talla', 
         'precio_compra_display',
@@ -507,7 +538,7 @@ class VariacionAdmin(admin.ModelAdmin):
         'margen_real_display'
     )
     list_filter = ('producto__categoria', 'color', 'talla', 'descuento_aplicado')
-    search_fields = ('producto__nombre', 'color__nombre', 'talla__nombre')
+    search_fields = ('producto__nombre', 'sku', 'codigo_barras', 'color__nombre', 'talla__nombre')
     list_select_related = ('producto', 'color', 'talla', 'descuento_aplicado')
 
     def save_model(self, request, obj, form, change):
@@ -523,6 +554,8 @@ class VariacionAdmin(admin.ModelAdmin):
 
     readonly_fields = (
         'costo_total_display',
+        'costo_promedio',
+        'costo_venta_unitario_display',
         'precio_venta_sin_iva',
         'precio_final',
         'fecha_creacion', 
@@ -540,19 +573,23 @@ class VariacionAdmin(admin.ModelAdmin):
     
     fieldsets = (
         ('Información básica', {
-            'fields': ('producto', 'color', 'talla', 'stock')
+            'fields': ('producto', 'color', 'talla', 'sku', 'codigo_barras', 'stock')
         }),
         ('💰 Costos Base', {
             'fields': (
                 'precio_compra',
                 'costo_fijo_unitario',
+                'costo_promedio',
+                'costo_venta_unitario_display',
             ),
             'description': '''
                 <div style="background: #fff3cd; padding: 10px; border-radius: 5px; margin: 10px 0; border-left: 4px solid #ffc107;">
                 <strong>📦 Costos:</strong><br>
                 • <strong>Precio de Compra</strong>: Costo del producto al proveedor<br>
                 • <strong>Costos Fijos Unitarios</strong>: Empaque, etiquetas, logística, etc.<br>
-                • <strong>Costo Total</strong> = Precio Compra + Costos Fijos
+                • <strong>Costo Total</strong> = Precio Compra + Costos Fijos (base del precio de venta)<br>
+                • <strong>Costo promedio</strong>: lo calculan las compras recibidas (promedio ponderado, sin IVA)<br>
+                • <strong>Costo por unidad vendida</strong> = Costo promedio + Costos Fijos (queda guardado en cada venta)
                 </div>
             '''
         }),
@@ -607,6 +644,10 @@ class VariacionAdmin(admin.ModelAdmin):
         }),
     )
     
+    def costo_venta_unitario_display(self, obj):
+        return f"${float(obj.costo_venta_unitario):,.0f}"
+    costo_venta_unitario_display.short_description = 'Costo por unidad vendida'
+
     # --- Display para lista ---
     
     def color_con_muestra(self, obj):
@@ -887,7 +928,7 @@ class VentaAdminForm(forms.ModelForm):
 
 
 @admin.register(Venta)
-class VentaAdmin(admin.ModelAdmin):
+class VentaAdmin(AccionesSegurasMixin, admin.ModelAdmin):
     form = VentaAdminForm
     inlines = [DetalleVentaInline, PagoInline]
 
@@ -1029,15 +1070,6 @@ class VentaAdmin(admin.ModelAdmin):
                 request, venta.cancelar, form.cleaned_data['motivo_de_cancelacion'], request.user
             )
 
-    def _ejecutar(self, request, accion, *args):
-        """Ejecuta una acción del modelo y muestra el error como mensaje, no como error 500."""
-        try:
-            accion(*args)
-            return True
-        except ValidationError as e:
-            self.message_user(request, " ".join(e.messages), level=messages.ERROR)
-            return False
-
     # --- Acciones ---
 
     @admin.action(description="✓ Confirmar pagos pendientes")
@@ -1169,6 +1201,162 @@ class MovimientoInventarioAdmin(admin.ModelAdmin):
 # =====================================================
 # ADMIN: HISTORIAL DE PRECIOS
 # =====================================================
+
+# =====================================================
+# ADMIN: PROVEEDORES Y COMPRAS (solo administradores)
+# =====================================================
+
+@admin.register(Proveedor)
+class ProveedorAdmin(SoloAdministradoresMixin, admin.ModelAdmin):
+    list_display = ('nombre', 'nit', 'contacto', 'telefono', 'email', 'activo')
+    list_filter = ('activo',)
+    search_fields = ('nombre', 'nit', 'contacto', 'email')
+
+
+class DetalleCompraInline(SoloAdministradoresMixin, admin.TabularInline):
+    model = DetalleCompra
+    extra = 1
+    fields = ('variacion', 'cantidad', 'costo_unitario', 'subtotal_display')
+    readonly_fields = ('subtotal_display',)
+    autocomplete_fields = ('variacion',)
+
+    def subtotal_display(self, obj):
+        if obj is None or obj.pk is None:
+            return "-"
+        return f"${float(obj.subtotal):,.0f}"
+    subtotal_display.short_description = 'Subtotal (sin IVA)'
+
+    def _editable(self, obj):
+        return obj is None or obj.es_editable
+
+    def has_add_permission(self, request, obj=None):
+        return self._editable(obj) and super().has_add_permission(request, obj)
+
+    def has_change_permission(self, request, obj=None):
+        return self._editable(obj) and super().has_change_permission(request, obj)
+
+    def has_delete_permission(self, request, obj=None):
+        return self._editable(obj) and super().has_delete_permission(request, obj)
+
+
+class CompraAdminForm(forms.ModelForm):
+    recibir_compra = forms.BooleanField(
+        required=False, label="Recibir la mercancía al guardar",
+        help_text="Suma las unidades al stock y recalcula el costo promedio. Después ya no se edita.",
+    )
+    anular_compra = forms.BooleanField(required=False, label="Anular esta compra")
+    motivo_de_anulacion = forms.CharField(
+        required=False, label="Motivo de la anulación", widget=forms.Textarea(attrs={'rows': 2}),
+    )
+
+    class Meta:
+        model = Compra
+        fields = '__all__'
+
+    def clean(self):
+        datos = super().clean()
+        if datos.get('recibir_compra') and datos.get('anular_compra'):
+            raise ValidationError("Elige recibir o anular, no las dos.")
+        if datos.get('anular_compra'):
+            if self.instance.pk is None:
+                self.add_error('anular_compra', "Una compra nueva no se anula; simplemente no la guardes.")
+            if not (datos.get('motivo_de_anulacion') or '').strip():
+                self.add_error('motivo_de_anulacion', "Indica el motivo de la anulación.")
+        return datos
+
+
+@admin.register(Compra)
+class CompraAdmin(SoloAdministradoresMixin, AccionesSegurasMixin, admin.ModelAdmin):
+    form = CompraAdminForm
+    inlines = [DetalleCompraInline]
+    list_display = ('numero', 'proveedor', 'numero_factura', 'fecha_compra', 'estado_display', 'total_display')
+    list_filter = ('estado', 'proveedor', 'fecha_compra')
+    search_fields = ('proveedor__nombre', 'numero_factura')
+    list_select_related = ('proveedor',)
+    actions = ['recibir_compras']
+    readonly_fields = (
+        'estado_display', 'total_display', 'creada_por', 'fecha_recepcion', 'recibida_por',
+        'motivo_anulacion', 'fecha_anulacion', 'anulada_por', 'fecha_creacion', 'fecha_actualizacion',
+    )
+
+    COLORES_ESTADO = {'BORRADOR': '#607D8B', 'RECIBIDA': '#4CAF50', 'ANULADA': '#F44336'}
+
+    def get_fieldsets(self, request, obj=None):
+        fieldsets = [
+            ('🧾 Compra', {'fields': ('proveedor', 'numero_factura', 'fecha_compra', 'estado_display', 'total_display')}),
+            ('📝 Notas', {'fields': ('notas',), 'classes': ('collapse',)}),
+        ]
+        if obj is None or obj.es_editable:
+            fieldsets.append(('📦 Recibir', {
+                'fields': ('recibir_compra',),
+                'description': "Los costos se escriben SIN IVA.",
+            }))
+        if obj is not None and obj.estado == Compra.Estado.RECIBIDA:
+            fieldsets.append(('📦 Recepción', {'fields': ('fecha_recepcion', 'recibida_por')}))
+        if obj is not None and obj.estado != Compra.Estado.ANULADA:
+            fieldsets.append(('❌ Anular', {
+                'fields': ('anular_compra', 'motivo_de_anulacion'),
+                'classes': ('collapse',),
+                'description': "Si ya se recibió, las unidades salen del inventario "
+                               "(solo si siguen disponibles) y se revierte el costo promedio.",
+            }))
+        if obj is not None and obj.estado == Compra.Estado.ANULADA:
+            fieldsets.append(('❌ Anulación', {'fields': ('motivo_anulacion', 'fecha_anulacion', 'anulada_por')}))
+        if obj is not None:
+            fieldsets.append(('📝 Auditoría', {
+                'fields': ('creada_por', 'fecha_creacion', 'fecha_actualizacion'), 'classes': ('collapse',),
+            }))
+        return fieldsets
+
+    def get_readonly_fields(self, request, obj=None):
+        campos = list(super().get_readonly_fields(request, obj))
+        if obj is not None and not obj.es_editable:
+            campos += ['proveedor', 'numero_factura', 'fecha_compra']
+        return campos
+
+    def has_delete_permission(self, request, obj=None):
+        if obj is not None and not obj.es_editable:
+            return False  # Las compras recibidas se anulan
+        return super().has_delete_permission(request, obj)
+
+    def numero(self, obj):
+        return f"#{obj.pk}"
+    numero.short_description = 'Compra'
+
+    def estado_display(self, obj):
+        if obj is None or obj.pk is None:
+            return "Nueva (borrador)"
+        return format_html(
+            '<span style="color: {}; font-weight: bold;">{}</span>',
+            self.COLORES_ESTADO.get(obj.estado, '#999'), obj.get_estado_display(),
+        )
+    estado_display.short_description = 'Estado'
+
+    def total_display(self, obj):
+        return f"${float(obj.total):,.0f}" if obj and obj.pk else "-"
+    total_display.short_description = 'Total (sin IVA)'
+
+    def save_model(self, request, obj, form, change):
+        if not change:
+            obj.creada_por = request.user
+        super().save_model(request, obj, form, change)
+
+    def save_related(self, request, form, formsets, change):
+        super().save_related(request, form, formsets, change)
+        compra = form.instance
+        if form.cleaned_data.get('recibir_compra'):
+            self._ejecutar(request, compra.recibir, request.user)
+        elif form.cleaned_data.get('anular_compra'):
+            self._ejecutar(request, compra.anular, form.cleaned_data['motivo_de_anulacion'], request.user)
+
+    @admin.action(description="📦 Recibir compras seleccionadas")
+    def recibir_compras(self, request, queryset):
+        hechas = sum(
+            self._ejecutar(request, c.recibir, request.user)
+            for c in queryset.filter(estado=Compra.Estado.BORRADOR)
+        )
+        self.message_user(request, f"{hechas} compras recibidas.")
+
 
 @admin.register(HistorialPrecio)
 class HistorialPrecioAdmin(admin.ModelAdmin):
