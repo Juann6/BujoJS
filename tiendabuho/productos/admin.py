@@ -57,20 +57,18 @@ class VariacionForm(forms.ModelForm):
         model = Variacion
         fields = '__all__'
     
+    AYUDAS = {
+        'porcentaje_ganancia': {'placeholder': 'Ej: 30 para 30% MARGEN', 'style': 'width: 100px;'},
+        'iva_porcentaje': {'placeholder': 'Ej: 19 para 19%', 'style': 'width: 100px;'},
+        'costo_fijo_unitario': {'placeholder': 'Ej: 5000 para costos de $5.000', 'style': 'width: 120px;'},
+    }
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields['porcentaje_ganancia'].widget.attrs.update({
-            'placeholder': 'Ej: 30 para 30% MARGEN',
-            'style': 'width: 100px;'
-        })
-        self.fields['iva_porcentaje'].widget.attrs.update({
-            'placeholder': 'Ej: 19 para 19%',
-            'style': 'width: 100px;'
-        })
-        self.fields['costo_fijo_unitario'].widget.attrs.update({
-            'placeholder': 'Ej: 5000 para costos de $5.000',
-            'style': 'width: 120px;'
-        })
+        # Al vendedor no se le muestran los campos de costo y ganancia
+        for nombre, atributos in self.AYUDAS.items():
+            if nombre in self.fields:
+                self.fields[nombre].widget.attrs.update(atributos)
 
 # =====================================================
 # INLINES
@@ -557,6 +555,25 @@ class VariacionAdmin(admin.ModelAdmin):
             # Después de crearla, el stock solo cambia con movimientos de inventario
             campos.append('stock')
         return campos
+
+    # Los vendedores no ven costos ni ganancias
+    LISTA_VENDEDOR = ('producto', 'sku', 'color_con_muestra', 'talla',
+                      'precio_final_calculado_display', 'stock_display')
+
+    def get_list_display(self, request):
+        return super().get_list_display(request) if es_administrador(request) else self.LISTA_VENDEDOR
+
+    def get_list_filter(self, request):
+        filtros = super().get_list_filter(request)
+        return filtros if es_administrador(request) else ('producto__categoria', 'color', 'talla')
+
+    def get_fieldsets(self, request, obj=None):
+        if es_administrador(request):
+            return super().get_fieldsets(request, obj)
+        return (
+            ('Información básica', {'fields': ('producto', 'color', 'talla', 'sku', 'codigo_barras', 'stock')}),
+            ('Precio', {'fields': ('descuento_aplicado', 'precio_final_calculado_display')}),
+        )
 
     readonly_fields = (
         'costo_total_display',

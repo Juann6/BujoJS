@@ -1,4 +1,5 @@
 """Datos de prueba reutilizables."""
+import hashlib
 from decimal import Decimal
 
 from django.contrib.auth import get_user_model
@@ -20,7 +21,9 @@ def crear_variacion(producto=None, color="Rojo", talla="M", stock=10,
                     porcentaje_ganancia="30", iva="19", descuento=None):
     """Por defecto: costo 70.000, margen 30% -> 100.000 sin IVA -> 119.000 final."""
     producto = producto or crear_producto()
-    color_obj, _ = Color.objects.get_or_create(nombre=color, defaults={'codigo_hex': '#FF0000'})
+    color_obj = Color.objects.filter(nombre__iexact=color).first() or Color.objects.create(
+        nombre=color, codigo_hex='#' + hashlib.md5(color.encode()).hexdigest()[:6].upper(),
+    )
     talla_obj, _ = Talla.objects.get_or_create(nombre=talla)
     return Variacion.objects.create(
         producto=producto,
@@ -39,11 +42,24 @@ def crear_descuento(tipo='PORCENTAJE', valor="10", **kwargs):
     return Descuento.objects.create(nombre="Promo", tipo=tipo, valor=Decimal(valor), **kwargs)
 
 
-def crear_usuario(username="vendedor", staff=False, superuser=False):
+def crear_usuario(username="vendedor", staff=False, superuser=False, rol=None):
+    extra = {'rol': rol} if rol else {}
     return get_user_model().objects.create_user(
         username=username, password="clave-segura-123",
-        is_staff=staff or superuser, is_superuser=superuser,
+        is_staff=staff or superuser, is_superuser=superuser, **extra,
     )
+
+
+def crear_admin(username="jefe"):
+    return crear_usuario(username, rol='ADMINISTRADOR')
+
+
+def crear_vendedor(username="caja"):
+    return crear_usuario(username, rol='VENDEDOR')
+
+
+def crear_cliente(username="cliente"):
+    return crear_usuario(username, rol='CLIENTE')
 
 
 def crear_venta(vendedor=None, **kwargs):

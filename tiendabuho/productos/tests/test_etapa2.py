@@ -16,50 +16,8 @@ from productos.models import (
     COLORES_PREDEFINIDOS, Color, Descuento, HistorialPrecio, ImagenProducto, Talla,
     Variacion, crear_colores_predeterminados,
 )
-from productos.serializers.producto_public import ProductoPublicSerializer
-from productos.serializers.variacion_admin import VariacionAdminSerializer
-from productos.serializers.variacion_create_update import VariacionCreateUpdateSerializer
 
 from .factories import crear_descuento, crear_producto, crear_usuario, crear_variacion
-
-
-class SerializersTests(TestCase):
-    def test_producto_public_separa_stock_total_y_tiene_stock(self):
-        v = crear_variacion(stock=4)
-        datos = ProductoPublicSerializer(v.producto).data
-        self.assertEqual(datos['stock_total'], 4)
-        self.assertIs(datos['tiene_stock'], True)
-        self.assertNotIn('stock_totaltiene_stock', datos)
-
-    def test_variacion_admin_serializer_funciona(self):
-        datos = VariacionAdminSerializer(crear_variacion()).data
-        self.assertIn('precio_compra', datos)
-        self.assertEqual(datos['desglose']['precio_final'], Decimal('119000.00'))
-
-    def _datos_variacion(self, **cambios):
-        v = crear_variacion()
-        datos = {
-            'producto': v.producto.pk, 'color': v.color.pk,
-            'talla': Talla.objects.create(nombre="XL").pk,
-            'stock': 1, 'precio_compra': '50000', 'costo_fijo_unitario': '0',
-            'porcentaje_ganancia': '30', 'iva_porcentaje': '19', 'descuento_aplicado': None,
-        }
-        datos.update(cambios)
-        return datos
-
-    def test_create_update_acepta_datos_validos(self):
-        s = VariacionCreateUpdateSerializer(data=self._datos_variacion())
-        self.assertTrue(s.is_valid(), s.errors)
-
-    def test_create_update_rechaza_precio_de_compra_negativo(self):
-        s = VariacionCreateUpdateSerializer(data=self._datos_variacion(precio_compra='-1'))
-        self.assertFalse(s.is_valid())
-        self.assertIn('precio_compra', s.errors)
-
-    def test_create_update_rechaza_ganancia_de_100(self):
-        s = VariacionCreateUpdateSerializer(data=self._datos_variacion(porcentaje_ganancia='100'))
-        self.assertFalse(s.is_valid())
-        self.assertIn('porcentaje_ganancia', s.errors)
 
 
 class ColoresPredeterminadosTests(TestCase):

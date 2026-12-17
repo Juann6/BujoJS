@@ -65,7 +65,10 @@ INSTALLED_APPS = [
     "django.contrib.staticfiles",
     "usuarios",
     "productos",
-    'rest_framework',
+    "rest_framework",
+    "rest_framework_simplejwt",
+    "django_filters",
+    "drf_spectacular",
 ]
 
 MIDDLEWARE = [
@@ -164,10 +167,44 @@ MEDIA_ROOT = BASE_DIR / "media"
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
+from datetime import timedelta  # noqa: E402
+
 REST_FRAMEWORK = {
-    'DEFAULT_PAGINATION_CLASS': 'rest_framework.pagination.PageNumberPagination' ,
-    'PAGE_SIZE': 20,
-    'DEFAULT_PERMISSION_CLASSES':[
-        'rest_framework.permissions.AllowAny'
+    # Sesión por JWT (el front). La sesión de Django sirve para probar la API
+    # navegable con el usuario del admin.
+    "DEFAULT_AUTHENTICATION_CLASSES": [
+        "rest_framework_simplejwt.authentication.JWTAuthentication",
+        "rest_framework.authentication.SessionAuthentication",
     ],
+    # Cerrado por defecto: cada vista declara quién puede usarla
+    "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
+    "DEFAULT_PAGINATION_CLASS": "productos.api.paginacion.Paginacion",
+    "PAGE_SIZE": 20,
+    "DEFAULT_FILTER_BACKENDS": [
+        "django_filters.rest_framework.DjangoFilterBackend",
+        "rest_framework.filters.SearchFilter",
+        "rest_framework.filters.OrderingFilter",
+    ],
+    "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
+    "EXCEPTION_HANDLER": "productos.api.excepciones.manejar_errores",
+    "DEFAULT_THROTTLE_RATES": {"registro": "10/hour", "pedidos": "30/hour"},
 }
+
+SIMPLE_JWT = {
+    "ACCESS_TOKEN_LIFETIME": timedelta(minutes=int(env("JWT_MINUTOS_ACCESO", "30"))),
+    "REFRESH_TOKEN_LIFETIME": timedelta(days=int(env("JWT_DIAS_RENOVACION", "7"))),
+}
+
+SPECTACULAR_SETTINGS = {
+    "TITLE": "API Tienda Buho",
+    "DESCRIPTION": "Catálogo, pedidos en línea, ventas en tienda, pagos, inventario, compras, "
+                   "devoluciones, caja y reportes.",
+    "VERSION": "1.0.0",
+    "SERVE_INCLUDE_SCHEMA": False,
+    "SERVE_PERMISSIONS": ["rest_framework.permissions.AllowAny"],  # Documentación pública
+    "COMPONENT_SPLIT_REQUEST": True,
+}
+
+# Clave que la pasarela de pago envía en el encabezado X-Webhook-Secret al
+# confirmar pagos. Vacía = el webhook está desactivado.
+PASARELA_WEBHOOK_SECRET = env("PASARELA_WEBHOOK_SECRET", "")

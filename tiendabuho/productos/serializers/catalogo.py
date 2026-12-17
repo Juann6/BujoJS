@@ -1,0 +1,257 @@
+"""
+Catálogo: versión pública (sin costos), para vendedores (sin costos) y para
+administradores (con costos y desglose).
+
+Para evitar consultas N+1, la vista llama a `preparar_variaciones` con las
+variaciones de la página: deja calculadas las unidades apartadas y la unidad
+de redondeo de todas a la vez.
+"""
+from decimal import Decimal
+
+from rest_framework import serializers
+
+from productos.models import (
+    Categoria, Color, Descuento, ImagenProducto, Producto, Talla, Variacion, unidades_apartadas,
+)
+from productos.models.configuracion import unidad_redondeo_actual
+
+from .base import ValidarModeloMixin, montos_a_texto
+
+
+def preparar_variaciones(variaciones):
+    """Calcula en bloque las unidades disponibles y la unidad de redondeo."""
+    variaciones = [v for v in variaciones if v.pk]
+    if not variaciones:
+        return
+    unidad = unidad_redondeo_actual()
+    apartadas = unidades_apartadas([v.pk for v in variaciones])
+    for v in variaciones:
+        v._cache_unidad_redondeo = unidad
+        v._disponibles = max(v.stock - apartadas.get(v.pk, 0), 0)
+
+
+def disponibles(variacion):
+    valor = getattr(variacion, '_disponibles', None)
+    return variacion.disponibles if valor is None else valor
+
+
+# ---------- Catálogos simples ----------
+
+class CategoriaSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Categoria
+        fields = ['id', 'nombre', 'slug', 'activa']
+
+
+class ColorSerializer(ValidarModeloMixin, serializers.ModelSerializer):
+    class Meta:
+        model = Color
+        fields = ['id', 'nombre', 'codigo_hex']
+
+
+class TallaSerializer(ValidarModeloMixin, serializers.ModelSerializer):
+    class Meta:
+        model = Talla
+        fields = ['id', 'nombre']
+
+
+class DescuentoSerializer(ValidarModeloMixin, serializers.ModelSerializer):
+    vigente = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Descuento
+        fields = ['id', 'nombre', 'tipo', 'valor', 'fecha_inicio', 'fecha_fin', 'activo', 'vigente']
+
+    def get_vigente(self, obj) -> bool:
+        return obj.esta_activo()
+
+
+class ImagenSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = ImagenProducto
+        fields = ['id', 'imagen', 'principal']
+
+
+class ImagenAdminSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = ImagenProducto
+        fields = ['id', 'producto', 'imagen', 'principal']
+
+    def validate(self, attrs):
+        producto = attrs.get('producto', getattr(self.instance, 'producto', None))
+        principal = attrs.get('principal', getattr(self.instance, 'principal', False))
+        if principal and producto is not None:
+            otras = ImagenProducto.objects.filter(producto=producto, principal=True)
+            if self.instance is not None:
+                otras = otras.exclude(pk=self.instance.pk)
+            if otras.exists():
+                raise serializers.ValidationError({'principal': "Este producto ya tiene una imagen principal."})
+        return attrs
+
+
+# ---------- Variaciones ----------
+
+class DescuentoPublicoSerializer(serializers.Serializer):
+    nombre = serializers.CharField()
+    tipo = serializers.CharField()
+    valor = serializers.DecimalField(max_digits=10, decimal_places=2)
+
+
+class VariacionPublicaSerializer(serializers.ModelSerializer):
+    """Lo que ve cualquiera: sin costos ni márgenes."""
+    color = ColorSerializer(read_only=True)
+    talla = TallaSerializer(read_only=True)
+    precio_final = serializers.DecimalField(
+        source='precio_final_calculado', max_digits=12, decimal_places=2, read_only=True,
+        help_text="Precio al cliente con IVA y descuento vigente",
+    )
+    descuento = serializers.SerializerMethodField()
+    disponibles = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Variacion
+        fields = ['id', 'sku', 'color', 'talla', 'precio_final', 'descuento', 'disponibles']
+
+    def get_descuento(self, obj) -> dict | None:
+        d = obj.descuento_aplicado
+        if d is None or not d.esta_activo():
+            return None
+        return DescuentoPublicoSerializer(d).data
+
+    def get_disponibles(self, obj) -> int:
+        return disponibles(obj)
+
+
+class ProductoMiniSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Producto
+        fields = ['id', 'nombre']
+
+
+class VariacionPersonalSerializer(VariacionPublicaSerializer):
+    """Para vendedores: identificación y stock, sin costos."""
+    producto = ProductoMiniSerializer(read_only=True)
+
+    class Meta(VariacionPublicaSerializer.Meta):
+        fields = ['id', 'producto', 'sku', 'codigo_barras', 'color', 'talla',
+                  'precio_final', 'descuento', 'stock', 'disponibles']
+
+
+class VariacionAdminSerializer(ValidarModeloMixin, serializers.ModelSerializer):
+    """Para administradores: costos, márgenes y desglose. El stock solo se fija al crear."""
+    precio_final = serializers.DecimalField(
+        source='precio_final_calculado', max_digits=12, decimal_places=2, read_only=True,
+    )
+    disponibles = serializers.SerializerMethodField()
+    costo_venta_unitario = serializers.DecimalField(max_digits=12, decimal_places=2, read_only=True)
+    desglose = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Variacion
+        fields = [
+            'id', 'producto', 'color', 'talla', 'sku', 'codigo_barras', 'stock', 'disponibles',
+            'precio_compra', 'costo_fijo_unitario', 'costo_promedio', 'costo_venta_unitario',
+            'porcentaje_ganancia', 'iva_porcentaje', 'descuento_aplicado',
+            'precio_venta_sin_iva', 'precio_final', 'desglose',
+            'fecha_creacion', 'fecha_actualizacion',
+        ]
+        read_only_fields = ['costo_promedio', 'precio_venta_sin_iva', 'fecha_creacion', 'fecha_actualizacion']
+        extra_kwargs = {
+            'sku': {'required': False, 'allow_blank': True, 'validators': []},
+            'codigo_barras': {'validators': []},
+            'stock': {'required': False},
+        }
+
+    def get_disponibles(self, obj) -> int:
+        return disponibles(obj)
+
+    def get_desglose(self, obj) -> dict:
+        return montos_a_texto(obj.desglose_completo)
+
+    def validate_sku(self, valor):
+        valor = (valor or '').strip().upper()
+        if valor:
+            otras = Variacion.objects.filter(sku=valor)
+            if self.instance is not None:
+                otras = otras.exclude(pk=self.instance.pk)
+            if otras.exists():
+                raise serializers.ValidationError("Ya existe una variación con ese SKU.")
+        return valor
+
+    def validate_codigo_barras(self, valor):
+        valor = (valor or '').strip() or None
+        if valor:
+            otras = Variacion.objects.filter(codigo_barras=valor)
+            if self.instance is not None:
+                otras = otras.exclude(pk=self.instance.pk)
+            if otras.exists():
+                raise serializers.ValidationError("Ya existe una variación con ese código de barras.")
+        return valor
+
+    def validate_stock(self, valor):
+        if self.instance is not None and valor != self.instance.stock:
+            raise serializers.ValidationError(
+                "El stock no se edita directamente: registra una entrada o un ajuste de inventario."
+            )
+        return valor
+
+    def create(self, validated_data):
+        variacion = Variacion(**validated_data)
+        variacion._usuario_cambio = self.context['request'].user
+        variacion.save()
+        return variacion
+
+    def update(self, instance, validated_data):
+        for campo, valor in validated_data.items():
+            setattr(instance, campo, valor)
+        instance._usuario_cambio = self.context['request'].user
+        instance.save()
+        return instance
+
+
+# ---------- Productos ----------
+
+class ProductoListaSerializer(serializers.ModelSerializer):
+    categoria = CategoriaSerializer(read_only=True)
+    precio_desde = serializers.SerializerMethodField(help_text="Precio más bajo (con IVA) entre las variaciones")
+    disponible = serializers.SerializerMethodField()
+    es_nuevo = serializers.BooleanField(read_only=True)
+    imagen_principal = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Producto
+        fields = ['id', 'nombre', 'categoria', 'precio_desde', 'disponible', 'es_nuevo',
+                  'es_destacado', 'imagen_principal']
+
+    def get_precio_desde(self, obj) -> str | None:
+        """Precio de la variación disponible más barata (o de la más barata si no hay disponibles)."""
+        variaciones = list(obj.variaciones.all())
+        con_unidades = [v for v in variaciones if disponibles(v) > 0] or variaciones
+        precios = [v.precio_final_calculado for v in con_unidades]
+        return f"{min(precios):.2f}" if precios else None
+
+    def get_disponible(self, obj) -> bool:
+        return any(disponibles(v) > 0 for v in obj.variaciones.all())
+
+    def get_imagen_principal(self, obj) -> str | None:
+        imagenes = list(obj.imagenes.all())
+        if not imagenes:
+            return None
+        principal = next((i for i in imagenes if i.principal), imagenes[0])
+        return ImagenSerializer(principal, context=self.context).data['imagen']
+
+
+class ProductoDetalleSerializer(ProductoListaSerializer):
+    imagenes = ImagenSerializer(many=True, read_only=True)
+    variaciones = VariacionPublicaSerializer(many=True, read_only=True)
+
+    class Meta(ProductoListaSerializer.Meta):
+        fields = ProductoListaSerializer.Meta.fields + ['descripcion', 'imagenes', 'variaciones']
+
+
+class ProductoEscrituraSerializer(serializers.ModelSerializer):
+    """El administrador crea y edita productos; las variaciones van por /variaciones/."""
+    class Meta:
+        model = Producto
+        fields = ['id', 'nombre', 'descripcion', 'categoria', 'activo', 'es_destacado']
+
