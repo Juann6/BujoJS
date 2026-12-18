@@ -92,7 +92,7 @@ Todas las rutas empiezan con `/api/v1/`. La documentación interactiva, con cada
 |---|---|
 | Visitante | Ver el catálogo público, sin costos. |
 | `CLIENTE` | Lo mismo que el visitante, más crear sus pedidos en línea y ver los suyos. Rol por defecto al registrarse. |
-| `VENDEDOR` | Vender en tienda, manejar su turno de caja y registrar devoluciones. Ve todas las ventas de tienda, pero no los costos. |
+| `VENDEDOR` | Vender en tienda, manejar su turno de caja y registrar devoluciones. Ve todas las ventas de tienda y los pedidos en línea (para despacharlos), pero no los costos. |
 | `ADMINISTRADOR` | Todo, incluidos los costos, las compras, los proveedores y los reportes. |
 
 El rol se cambia en el admin. Al guardarlo, el usuario queda en el grupo de permisos que le corresponde.
