@@ -1,5 +1,14 @@
+from django.core.validators import MinValueValidator, MaxValueValidator
 from django.db import models
 from decimal import Decimal
+
+# Valores que se usan si todavía no existe la configuración en la base.
+MARGEN_DEFAULT = Decimal('20.00')
+IVA_DEFAULT = Decimal('19.00')
+UNIDAD_REDONDEO_DEFAULT = Decimal('100.00')
+MINUTOS_RESERVA_DEFAULT = 30
+DIAS_DEVOLUCION_DEFAULT = 30
+COSTO_ENVIO_DEFAULT = Decimal('0.00')
 
 class ConfiguracionSistema(models.Model):
     """Configuración global del sistema (singleton)"""
@@ -8,22 +17,53 @@ class ConfiguracionSistema(models.Model):
     margen_default = models.DecimalField(
         max_digits=5,
         decimal_places=2,
-        default=Decimal('20.00'),  # 20%
-        help_text="Margen de ganancia por defecto (%)"
+        default=MARGEN_DEFAULT,
+        validators=[MinValueValidator(Decimal('0.00')), MaxValueValidator(Decimal('99.99'))],
+        help_text="Margen de ganancia por defecto para variaciones nuevas (%)"
     )
     iva_porcentaje = models.DecimalField(
         max_digits=5,
         decimal_places=2,
-        default=Decimal('19.00'),  # 19%
-        help_text="Porcentaje de IVA (%)"
+        default=IVA_DEFAULT,
+        validators=[MinValueValidator(Decimal('0.00'))],
+        help_text="Porcentaje de IVA por defecto para variaciones nuevas (%)"
     )
     unidad_redondeo = models.DecimalField(
         max_digits=10,
         decimal_places=2,
-        default=Decimal('100.00'),
-        help_text="Redondear precios a múltiplos de..."
+        default=UNIDAD_REDONDEO_DEFAULT,
+        validators=[MinValueValidator(Decimal('0.00'))],
+        help_text="El precio final al cliente se redondea al múltiplo más cercano de este valor (0 = sin redondeo)"
     )
     
+    # Pedidos en línea
+    minutos_reserva = models.PositiveIntegerField(
+        default=MINUTOS_RESERVA_DEFAULT,
+        validators=[MinValueValidator(1)],
+        help_text="Minutos que un pedido en línea aparta las unidades mientras se paga"
+    )
+    dias_devolucion = models.PositiveIntegerField(
+        "días para devoluciones y cambios",
+        default=DIAS_DEVOLUCION_DEFAULT,
+        validators=[MinValueValidator(1)],
+        help_text="Días desde el pago de la venta en los que se aceptan devoluciones y cambios (sin excepciones)",
+    )
+    costo_envio_fijo = models.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        default=COSTO_ENVIO_DEFAULT,
+        validators=[MinValueValidator(Decimal('0.00'))],
+        help_text="Costo de envío a domicilio (sin IVA, se suma aparte al total)"
+    )
+    envio_gratis_desde = models.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(Decimal('0.00'))],
+        help_text="Total de productos (con IVA) desde el cual el envío es gratis. Vacío = nunca es gratis"
+    )
+
     # Alertas
     alerta_margen_bajo = models.DecimalField(
         max_digits=5,
@@ -61,3 +101,48 @@ class ConfiguracionSistema(models.Model):
     
     def __str__(self):
         return "Configuración del Sistema"
+
+
+def _valor_configurado(campo, default):
+    """Lee un campo de la configuración sin crearla (no escribe en la base)."""
+    valor = (
+        ConfiguracionSistema.objects.filter(pk=1)
+        .values_list(campo, flat=True)
+        .first()
+    )
+    return default if valor is None else valor
+
+
+# Se usan como `default` de los campos de Variacion (deben ser funciones de
+# módulo para que las migraciones puedan referenciarlas).
+def margen_por_defecto():
+    return _valor_configurado('margen_default', MARGEN_DEFAULT)
+
+
+def iva_por_defecto():
+    return _valor_configurado('iva_porcentaje', IVA_DEFAULT)
+
+
+def unidad_redondeo_actual():
+    return _valor_configurado('unidad_redondeo', UNIDAD_REDONDEO_DEFAULT)
+
+
+def minutos_reserva_actual():
+    return _valor_configurado('minutos_reserva', MINUTOS_RESERVA_DEFAULT)
+
+
+def dias_devolucion_actual():
+    return _valor_configurado('dias_devolucion', DIAS_DEVOLUCION_DEFAULT)
+
+
+def costo_envio_para(total_productos):
+    """Costo de envío a domicilio según la configuración (sin IVA)."""
+    datos = (
+        ConfiguracionSistema.objects.filter(pk=1)
+        .values('costo_envio_fijo', 'envio_gratis_desde')
+        .first()
+    ) or {'costo_envio_fijo': COSTO_ENVIO_DEFAULT, 'envio_gratis_desde': None}
+    gratis_desde = datos['envio_gratis_desde']
+    if gratis_desde is not None and total_productos >= gratis_desde:
+        return Decimal('0.00')
+    return datos['costo_envio_fijo']

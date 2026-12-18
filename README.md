@@ -1,0 +1,142 @@
+# Tienda Búho
+
+Sistema de inventario y ventas para una tienda de ropa. Está hecho con Django y Django REST Framework, y vende por dos canales:
+
+- **En línea (ONLINE):** el cliente arma un pedido y las unidades quedan apartadas mientras paga. Si no paga a tiempo, la reserva vence y las unidades se liberan.
+- **Tienda física (TIENDA):** el vendedor cobra en el mostrador dentro de su turno de caja.
+
+El panel de administración de Django sirve para la operación diaria. La API REST (`/api/v1/`) sirve para la tienda en línea y para otras aplicaciones.
+
+## Requisitos
+
+- Python 3.10 o superior
+- PostgreSQL 14 o superior (probado con la 17)
+
+## Instalación
+
+Los comandos son para Windows (PowerShell). En Linux o macOS, activa el entorno con `source .venv/bin/activate`.
+
+```powershell
+# 1. Entorno virtual y dependencias (desde la raíz del repositorio)
+python -m venv .venv
+.venv\Scripts\activate
+pip install -r requirements.txt
+```
+
+**2. Base de datos.** Crea un usuario y una base en PostgreSQL, por ejemplo con `psql -U postgres`:
+
+```sql
+CREATE USER tiendabuho WITH PASSWORD 'una-contrasena-segura';
+CREATE DATABASE tiendabuho OWNER tiendabuho;
+```
+
+**3. Variables de entorno.** Copia `tiendabuho/.env.example` a `tiendabuho/.env`, en la misma carpeta que `manage.py`, y complétalo. El archivo `.env` no se sube al repositorio.
+
+| Variable | Qué es |
+|---|---|
+| `SECRET_KEY` | Clave secreta de Django. Genera una nueva con el comando que indica `.env.example`. |
+| `DEBUG` | `True` solo en desarrollo. |
+| `ALLOWED_HOSTS` | Dominios permitidos, separados por comas. |
+| `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT` | Conexión a PostgreSQL. |
+| `JWT_MINUTOS_ACCESO` | Duración del token de acceso de la API (por defecto 30 minutos). |
+| `JWT_DIAS_RENOVACION` | Duración del token de renovación (por defecto 7 días). |
+| `PASARELA_WEBHOOK_SECRET` | Clave compartida con la pasarela de pago. Si está vacía, el webhook queda desactivado. |
+
+```powershell
+# 4. Tablas, grupos de permisos y datos iniciales
+cd tiendabuho
+python manage.py migrate          # también crea los grupos "Vendedores" y "Administradores"
+python manage.py createsuperuser  # queda con rol ADMINISTRADOR
+python crear_colores.py           # opcional: carga la paleta de colores básica
+
+# 5. Servidor de desarrollo
+python manage.py runserver
+```
+
+Después abre:
+
+- Panel de administración: http://127.0.0.1:8000/admin/
+- Documentación de la API: http://127.0.0.1:8000/api/v1/docs/
+
+Los valores del negocio (margen, IVA, redondeo, minutos de reserva, días para devolver, envío y alertas) se ajustan en el admin, en **Configuración de la tienda**.
+
+## Comandos principales
+
+Todos se ejecutan desde la carpeta `tiendabuho/`.
+
+| Comando | Para qué |
+|---|---|
+| `python manage.py test` | Ejecuta todas las pruebas. Usan una base temporal, así que no tocan tus datos. |
+| `python manage.py marcar_reservas_vencidas` | Marca como VENCIDA los pedidos en línea cuya reserva ya venció. Prográmalo cada pocos minutos. |
+| `python manage.py actualizar_precios` | Recalcula el precio guardado cuando un descuento empieza o termina. Prográmalo una vez al día, poco después de la medianoche. |
+| `python manage.py spectacular --file esquema.yml --validate` | Exporta y valida el esquema OpenAPI. |
+| `python manage.py check --deploy` | Revisa la configuración antes de publicar en producción. |
+
+Para programar los comandos en Windows, usa el Programador de tareas. En Linux, usa cron.
+
+## API
+
+Todas las rutas empiezan con `/api/v1/`. La documentación interactiva, con cada ruta, filtro y respuesta, está en `/api/v1/docs/`.
+
+### Autenticación (JWT)
+
+1. `POST auth/registro/` crea una cuenta de cliente. Es abierto, con un límite de 10 registros por hora.
+2. `POST auth/token/` recibe `username` y `password` y devuelve un token `access` y un token `refresh`.
+3. En cada petición, envía el encabezado `Authorization: Bearer <access>`.
+4. Cuando el token de acceso venza, pide uno nuevo con `POST auth/token/renovar/`, enviando el token `refresh`.
+5. `GET auth/yo/` muestra los datos de tu cuenta y `PATCH auth/yo/` los cambia.
+
+### Roles
+
+| Rol | Puede |
+|---|---|
+| Visitante | Ver el catálogo público, sin costos. |
+| `CLIENTE` | Lo mismo que el visitante, más crear sus pedidos en línea y ver los suyos. Rol por defecto al registrarse. |
+| `VENDEDOR` | Vender en tienda, manejar su turno de caja y registrar devoluciones. Ve todas las ventas de tienda, pero no los costos. |
+| `ADMINISTRADOR` | Todo, incluidos los costos, las compras, los proveedores y los reportes. |
+
+El rol se cambia en el admin. Al guardarlo, el usuario queda en el grupo de permisos que le corresponde.
+
+### Rutas principales
+
+| Área | Rutas |
+|---|---|
+| Catálogo | `categorias/`, `colores/`, `tallas/`, `productos/`, `variaciones/`, `imagenes/`, `descuentos/` |
+| Ventas | `pedidos/` (en línea), `ventas/` (tienda), `pagos/`, `saldos-a-favor/` |
+| Operación | `inventario/movimientos/`, `proveedores/`, `compras/`, `devoluciones/`, `caja/turnos/` |
+| Reportes (solo administradores) | `reportes/ventas/`, `reportes/mas-vendidos/`, `reportes/ganancia/`, `reportes/inventario/`, `reportes/caja/` |
+
+Los montos de dinero se devuelven como texto con dos decimales (por ejemplo `"45900.00"`) para no perder precisión.
+
+### Webhook de pagos
+
+La pasarela confirma o rechaza los pagos con `POST pagos/webhook/`. Cada petición debe traer el encabezado `X-Webhook-Secret` con el mismo valor que `PASARELA_WEBHOOK_SECRET`. Si la pasarela envía dos veces el mismo pago, la segunda vez no se aplica.
+
+## Reglas del negocio
+
+- **Stock:** las unidades disponibles son el stock menos las apartadas por pedidos en línea vigentes. Cada cambio de stock queda registrado como un movimiento de inventario.
+- **Pagos:** registrar el mismo pago dos veces no lo cobra dos veces. Al confirmar una venta, sus precios y costos quedan fijos.
+- **Costos:** el costo promedio ponderado se recalcula al recibir una compra. Es distinto del precio de compra que se escribe a mano.
+- **Compras:** pasan por borrador, recibida o anulada. Al recibir una compra, el stock sube.
+- **Devoluciones y cambios:** solo dentro del plazo configurado, y nunca modifican la venta original. El reembolso puede ser en dinero o en saldo a favor, y el saldo a favor sirve para pagar. Un cambio puede cobrar la diferencia, pero no la reembolsa. El envío no se devuelve.
+- **Caja:** cada vendedor necesita un turno abierto para cobrar en tienda. Los retiros y los ingresos de efectivo llevan un motivo. El cierre es ciego: el vendedor cuenta el efectivo sin ver el valor esperado, y si hay diferencia debe escribir una nota.
+
+## Estructura
+
+```
+requirements.txt
+tiendabuho/
+├── manage.py
+├── crear_colores.py         # carga la paleta de colores básica
+├── .env.example
+├── tiendabuho/              # settings y URLs del proyecto
+├── usuarios/                # usuario con rol, registro y datos de la cuenta
+└── productos/
+    ├── models/              # un archivo por modelo
+    ├── admin/               # un archivo por modelo del admin
+    ├── serializers/         # serializadores de la API
+    ├── api/                 # vistas, permisos, filtros, paginación y URLs
+    ├── management/commands/ # comandos programables
+    ├── migrations/
+    └── tests/
+```

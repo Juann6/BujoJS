@@ -1,6 +1,6 @@
 # models/historial_precio.py
 from django.db import models
-from django.contrib.auth.models import User
+from django.conf import settings
 from .variacion import Variacion
 
 class HistorialPrecio(models.Model):
@@ -16,7 +16,7 @@ class HistorialPrecio(models.Model):
         related_name='historial_precios'
     )
     usuario = models.ForeignKey(
-        User,
+        settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,
         null=True,
         blank=True
@@ -26,11 +26,18 @@ class HistorialPrecio(models.Model):
     
     # Precios anteriores
     precio_compra_anterior = models.DecimalField(max_digits=12, decimal_places=2)
-    precio_venta_anterior = models.DecimalField(max_digits=12, decimal_places=2)
+    # Precio de venta = precio final al cliente (con descuento e IVA, redondeado)
+    precio_venta_anterior = models.DecimalField(
+        max_digits=12, decimal_places=2,
+        help_text="Precio final al cliente (con descuento e IVA)"
+    )
     
     # Precios nuevos
     precio_compra_nuevo = models.DecimalField(max_digits=12, decimal_places=2)
-    precio_venta_nuevo = models.DecimalField(max_digits=12, decimal_places=2)
+    precio_venta_nuevo = models.DecimalField(
+        max_digits=12, decimal_places=2,
+        help_text="Precio final al cliente (con descuento e IVA)"
+    )
     
     # Información adicional
     razon_cambio = models.TextField(blank=True, null=True)

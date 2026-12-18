@@ -1,7 +1,7 @@
 # producto.py
+from decimal import Decimal
 from django.db import models
 from django.utils import timezone
-from .descuento import Descuento
 from .categoria import Categoria
 
 class Producto(models.Model):
@@ -61,12 +61,22 @@ class Producto(models.Model):
     
     @property
     def precio_real(self):
-        """Precio REAL para mostrar (usa la variación más barata si existe)"""
-        if hasattr(self, 'variaciones') and self.variaciones.exists():
-            variacion_barata = self.variaciones.order_by('precio_final').first()
-            if variacion_barata and variacion_barata.precio_final:
-                return variacion_barata.precio_final
-        return 0
+        """
+        Precio REAL para mostrar: el de la variación más barata.
+
+        Se calcula en el momento (precio_final_calculado) en lugar de usar el
+        campo guardado precio_final, porque ese campo solo se actualiza al
+        guardar la variación: si un descuento vence o todavía no empieza,
+        el valor guardado queda desactualizado.
+
+        Usa variaciones.all() para aprovechar prefetch_related si existe.
+        """
+        precios = [
+            v.precio_final_calculado
+            for v in self.variaciones.all()
+            if v.precio_final_calculado > 0
+        ]
+        return min(precios) if precios else Decimal('0.00')
     
     @property
     def estado(self):
