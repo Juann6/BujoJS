@@ -210,11 +210,11 @@ class AdministrarCatalogoTests(BaseApi):
         self.v.sku = 'CAM-1'
         self.v.save()
         resp = api.post('/api/v1/variaciones/', self.datos_variacion(sku='cam-1'))
-        self.assertIn('sku', resp.data)
+        self.assertIn('sku', resp.data['campos'])
         resp = api.post('/api/v1/variaciones/', self.datos_variacion(precio_compra='-1'))
-        self.assertIn('precio_compra', resp.data)
+        self.assertIn('precio_compra', resp.data['campos'])
         resp = api.post('/api/v1/variaciones/', self.datos_variacion(porcentaje_ganancia='100'))
-        self.assertIn('porcentaje_ganancia', resp.data)
+        self.assertIn('porcentaje_ganancia', resp.data['campos'])
 
     def test_stock_no_se_edita_directamente(self):
         resp = self.como(self.admin).patch(f'/api/v1/variaciones/{self.v.pk}/', {'stock': 99})
@@ -257,7 +257,7 @@ class AdministrarCatalogoTests(BaseApi):
         resp = api.post('/api/v1/descuentos/', {
             'nombre': 'Fechas', 'tipo': 'FIJO', 'valor': '1000',
             'fecha_inicio': '2026-02-01T00:00:00Z', 'fecha_fin': '2026-01-01T00:00:00Z'})
-        self.assertIn('fecha_fin', resp.data)
+        self.assertIn('fecha_fin', resp.data['campos'])
         self.assertEqual(self.como(crear_vendedor()).get('/api/v1/descuentos/').status_code, 403)
 
 

@@ -65,6 +65,7 @@ INSTALLED_APPS = [
     "django.contrib.staticfiles",
     "usuarios",
     "productos",
+    "corsheaders",
     "rest_framework",
     "rest_framework_simplejwt",
     "django_filters",
@@ -73,6 +74,7 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "corsheaders.middleware.CorsMiddleware",  # antes de CommonMiddleware
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
@@ -208,3 +210,9 @@ SPECTACULAR_SETTINGS = {
 # Clave que la pasarela de pago envía en el encabezado X-Webhook-Secret al
 # confirmar pagos. Vacía = el webhook está desactivado.
 PASARELA_WEBHOOK_SECRET = env("PASARELA_WEBHOOK_SECRET", "")
+
+# CORS: orígenes del front (React) que pueden llamar a la API desde el navegador.
+# El front manda el token en el encabezado Authorization, no en cookies,
+# así que no hace falta permitir credenciales.
+CORS_ALLOWED_ORIGINS = env_list("CORS_ALLOWED_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173")
+CORS_URLS_REGEX = r"^/api/.*$"  # solo la API; el admin no se abre a otros orígenes

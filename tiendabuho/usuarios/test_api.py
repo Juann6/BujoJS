@@ -25,8 +25,8 @@ class RegistroYSesionTests(TestCase):
 
     def test_correo_repetido_y_clave_debil(self):
         self.registrar()
-        self.assertIn('email', self.registrar(username='otra', email='ANA@correo.com').data)
-        self.assertIn('password', self.registrar(username='luis', email='l@x.com', password='123').data)
+        self.assertIn('email', self.registrar(username='otra', email='ANA@correo.com').data['campos'])
+        self.assertIn('password', self.registrar(username='luis', email='l@x.com', password='123').data['campos'])
 
     def test_token_y_renovacion(self):
         self.registrar()
