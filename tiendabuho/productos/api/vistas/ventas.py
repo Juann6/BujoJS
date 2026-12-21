@@ -8,6 +8,7 @@ from django.shortcuts import get_object_or_404
 from drf_spectacular.utils import OpenApiResponse, extend_schema
 from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action
+from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
@@ -20,6 +21,7 @@ from productos.serializers.ventas import (
     VentaTiendaSerializer, WebhookPagoSerializer,
 )
 
+from ..excepciones import ServicioNoDisponible
 from ..filtros import PagoFiltro, VentaFiltro
 from ..permisos import EsAdministrador, EsPersonal
 
@@ -219,22 +221,19 @@ class WebhookPagoView(APIView):
     def post(self, request):
         clave = settings.PASARELA_WEBHOOK_SECRET
         if not clave:
-            return Response({'detail': "El webhook de pagos no está configurado."},
-                            status=status.HTTP_503_SERVICE_UNAVAILABLE)
+            raise ServicioNoDisponible("El webhook de pagos no está configurado.")
         enviada = request.headers.get('X-Webhook-Secret', '')
         if not hmac.compare_digest(enviada.encode(), clave.encode()):
-            return Response({'detail': "Clave inválida."}, status=status.HTTP_403_FORBIDDEN)
+            raise PermissionDenied("Clave inválida.")
 
         datos = WebhookPagoSerializer(data=request.data)
         datos.is_valid(raise_exception=True)
         d = datos.validated_data
         pago = get_object_or_404(Pago.objects.select_related('venta'), referencia=d['referencia'])
         if pago.venta.canal != Venta.Canal.ONLINE:
-            return Response({'detail': "El webhook solo confirma pagos de pedidos en línea."},
-                            status=status.HTTP_400_BAD_REQUEST)
+            raise ValidationError("El webhook solo confirma pagos de pedidos en línea.")
         if d.get('monto') is not None and d['monto'] != pago.monto:
-            return Response({'detail': "El monto no coincide con el del pago."},
-                            status=status.HTTP_400_BAD_REQUEST)
+            raise ValidationError("El monto no coincide con el del pago.")
         if d['estado'] == 'APROBADO':
             pago.confirmar()
         elif pago.estado == Pago.Estado.PENDIENTE:

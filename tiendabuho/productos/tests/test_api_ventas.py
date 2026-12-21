@@ -68,10 +68,10 @@ class PedidoEnLineaTests(BaseApi):
     def test_datos_obligatorios(self):
         resp = self.api.post('/api/v1/pedidos/', self.datos(email_cliente='', productos=[]), format='json')
         self.assertEqual(resp.status_code, 400)
-        self.assertIn('email_cliente', resp.data)
-        self.assertIn('productos', resp.data)
+        self.assertIn('email_cliente', resp.data['campos'])
+        self.assertIn('productos', resp.data['campos'])
         resp = self.api.post('/api/v1/pedidos/', self.datos(tipo_envio='ENVIO'), format='json')
-        self.assertIn('direccion_envio', resp.data)
+        self.assertIn('direccion_envio', resp.data['campos'])
 
     def test_envio_se_suma_sin_iva(self):
         from productos.models import ConfiguracionSistema
@@ -174,7 +174,7 @@ class VentaEnTiendaTests(BaseApi):
 
         otra = self.crear()
         resp = self.api.post(f"/api/v1/ventas/{otra['id']}/cancelar/", {}, format='json')
-        self.assertIn('motivo', resp.data)
+        self.assertIn('motivo', resp.data['campos'])
         resp = self.api.post(f"/api/v1/ventas/{otra['id']}/cancelar/", {'motivo': 'Error'}, format='json')
         self.assertEqual(resp.data['estado'], 'CANCELADA')
 

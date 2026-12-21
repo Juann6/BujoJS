@@ -41,6 +41,7 @@ CREATE DATABASE tiendabuho OWNER tiendabuho;
 | `JWT_MINUTOS_ACCESO` | Duración del token de acceso de la API (por defecto 30 minutos). |
 | `JWT_DIAS_RENOVACION` | Duración del token de renovación (por defecto 7 días). |
 | `PASARELA_WEBHOOK_SECRET` | Clave compartida con la pasarela de pago. Si está vacía, el webhook queda desactivado. |
+| `CORS_ALLOWED_ORIGINS` | Direcciones del frontend que pueden llamar a la API desde el navegador, separadas por comas. Por defecto `http://localhost:5173,http://127.0.0.1:5173` (Vite). |
 
 ```powershell
 # 4. Tablas, grupos de permisos y datos iniciales
@@ -107,6 +108,30 @@ El rol se cambia en el admin. Al guardarlo, el usuario queda en el grupo de perm
 | Reportes (solo administradores) | `reportes/ventas/`, `reportes/mas-vendidos/`, `reportes/ganancia/`, `reportes/inventario/`, `reportes/caja/` |
 
 Los montos de dinero se devuelven como texto con dos decimales (por ejemplo `"45900.00"`) para no perder precisión.
+
+### Errores
+
+Todos los errores tienen la misma forma:
+
+```json
+{
+  "detail": "Revisa los datos marcados.",
+  "codigo": "invalid",
+  "campos": { "email_cliente": ["Este campo es requerido."] }
+}
+```
+
+- `detail` siempre está y es un texto listo para mostrar.
+- `codigo` siempre está y sirve para decidir qué hacer. Los más comunes son `invalid` (400), `not_authenticated` y `token_not_valid` (401), `no_active_account` (401, usuario o contraseña incorrectos), `permission_denied` (403), `not_found` (404) y `throttled` (429, con `espera_segundos`).
+- `campos` solo aparece cuando el error es de campos concretos, para mostrarlo junto a cada campo del formulario. En las listas, como los productos de un pedido, la clave es la posición: `campos.productos["0"].cantidad`.
+
+## Conectar un frontend (React)
+
+1. Arranca la API con `python manage.py runserver` (queda en `http://127.0.0.1:8000`).
+2. Crea el frontend, por ejemplo con Vite: `npm create vite@latest tienda-front -- --template react-ts`. Vite usa el puerto 5173, que la API ya permite por CORS. Si usas otro puerto, agrégalo a `CORS_ALLOWED_ORIGINS` en el `.env`.
+3. Llama a la API con su dirección completa (`http://127.0.0.1:8000/api/v1/...`) y envía el token en el encabezado `Authorization: Bearer <access>`. No se usan cookies.
+4. Cuando una petición responda 401 con `codigo: "token_not_valid"`, pide un token nuevo con `auth/token/renovar/` y repite la petición. Si la renovación también falla, manda al usuario a iniciar sesión.
+5. Para tener los tipos de TypeScript de toda la API, genéralos desde el esquema: `npx openapi-typescript http://127.0.0.1:8000/api/v1/esquema/ -o src/api/esquema.d.ts`.
 
 ### Webhook de pagos
 

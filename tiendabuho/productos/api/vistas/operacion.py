@@ -3,6 +3,7 @@ from django.db.models import Prefetch
 from drf_spectacular.utils import extend_schema
 from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action
+from rest_framework.exceptions import NotFound
 from rest_framework.response import Response
 
 from productos.models import (
@@ -153,7 +154,7 @@ class TurnoCajaViewSet(mixins.CreateModelMixin, mixins.ListModelMixin, mixins.Re
     def actual(self, request):
         turno = TurnoCaja.abierto_de(request.user)
         if turno is None:
-            return Response({'detail': "No tienes un turno de caja abierto."}, status=status.HTTP_404_NOT_FOUND)
+            raise NotFound("No tienes un turno de caja abierto.")
         return self._responder(turno)
 
     @extend_schema(request=MovimientoCajaSerializer, responses=TurnoCajaSerializer,
