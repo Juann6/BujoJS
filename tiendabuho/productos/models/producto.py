@@ -1,6 +1,6 @@
 # producto.py
 from decimal import Decimal
-from django.db import models
+from django.db import models, transaction
 from django.utils import timezone
 from .categoria import Categoria
 
@@ -24,8 +24,35 @@ class Producto(models.Model):
         help_text="Activa para mostrar este producto en la sección de destacados"
     )
     
+    # IVA: lo decide solo el administrador. Las variaciones heredan la casilla
+    # y cada una tiene su tarifa (por defecto la de la configuración, 19 %).
+    aplica_iva = models.BooleanField(
+        "aplica IVA",
+        default=True,
+        help_text="Marcada: a cada variación se le suma su tarifa de IVA. Sin marcar: "
+                  "el cliente paga el precio sin IVA y la venta no lleva IVA.",
+    )
+
     fecha_creacion = models.DateTimeField(auto_now_add=True)
     fecha_actualizacion = models.DateTimeField(auto_now=True)
+
+    def save(self, *args, **kwargs):
+        """
+        Si cambia la casilla de IVA, recalcula el precio guardado de sus variaciones
+        (y queda en el historial de precios). Las ventas ya hechas no cambian.
+        Quien guarda puede indicar el usuario asignando antes `producto._usuario_cambio`.
+        """
+        with transaction.atomic():
+            anterior = None
+            if self.pk:
+                anterior = Producto.objects.filter(pk=self.pk).values_list('aplica_iva', flat=True).first()
+            super().save(*args, **kwargs)
+            if anterior is not None and anterior != self.aplica_iva:
+                for variacion in self.variaciones.select_related('descuento_aplicado'):
+                    variacion.producto = self
+                    variacion._usuario_cambio = getattr(self, '_usuario_cambio', None)
+                    variacion._razon_cambio = "Cambio de la casilla Aplica IVA del producto"
+                    variacion.save()
 
     # ========== PROPIEDADES DE ESTADO (AUTOMÁTICAS) ==========
     

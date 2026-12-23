@@ -439,7 +439,7 @@ class DetalleVenta(models.Model):
         """Copia precio, IVA, descuento y costo de la variación tal como está en la base."""
         self.precio_sin_iva = v.subtotal
         self.descuento_unitario = v.descuento_monto
-        self.iva_porcentaje = v.iva_porcentaje
+        self.iva_porcentaje = v.tasa_iva  # 0 si la variación no aplica IVA
         self.iva_monto = v.iva_monto
         self.precio_final = v.precio_final_calculado
         self.costo_unitario = v.costo_venta_unitario

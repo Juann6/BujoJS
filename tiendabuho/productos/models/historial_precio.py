@@ -5,9 +5,9 @@ from .variacion import Variacion
 
 class HistorialPrecio(models.Model):
     TIPO_CAMBIO = [
-        ('compra', 'Cambio precio compra'),
-        ('venta', 'Cambio precio venta'),
-        ('ambos', 'Cambio ambos precios'),
+        ('compra', 'Cambio de costo (compra o costos fijos)'),
+        ('venta', 'Cambio de precio de venta (ganancia, IVA o descuento)'),
+        ('ambos', 'Cambio de costo y de precio de venta'),
     ]
     
     variacion = models.ForeignKey(
@@ -39,6 +39,12 @@ class HistorialPrecio(models.Model):
         help_text="Precio final al cliente (con descuento e IVA)"
     )
     
+    # Costos fijos y % de ganancia. Vacíos en los registros anteriores a estos campos.
+    costo_fijo_anterior = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    costo_fijo_nuevo = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    porcentaje_ganancia_anterior = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)
+    porcentaje_ganancia_nuevo = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)
+
     # Información adicional
     razon_cambio = models.TextField(blank=True, null=True)
     aplico_sugerencia = models.BooleanField(default=False)

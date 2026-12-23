@@ -58,8 +58,8 @@ class ImagenProductoInline(admin.TabularInline):
 
 @admin.register(Producto)
 class ProductoAdmin(admin.ModelAdmin):
-    list_display = ('nombre', 'categoria', 'etiquetas_display', 'variaciones_count', 'activo_display')
-    list_filter = ('activo', 'categoria', 'es_destacado')
+    list_display = ('nombre', 'categoria', 'aplica_iva', 'etiquetas_display', 'variaciones_count', 'activo_display')
+    list_filter = ('activo', 'categoria', 'aplica_iva', 'es_destacado')
     search_fields = ('nombre', 'descripcion')
     inlines = [ImagenProductoInline]
     
@@ -68,6 +68,16 @@ class ProductoAdmin(admin.ModelAdmin):
     fieldsets = (
         ('Información básica', {
             'fields': ('nombre', 'descripcion', 'categoria', 'activo')
+        }),
+        ('🧾 IVA', {
+            'fields': ('aplica_iva',),
+            'description': '''
+                <div style="background: #e8f4fd; padding: 10px; border-radius: 5px; margin: 10px 0; border-left: 4px solid #2196F3;">
+                <strong>Aplica IVA:</strong> marcada, a cada variación se le suma su tarifa de IVA (por defecto 19%,
+                se cambia en la variación). Sin marcar, el cliente paga el precio sin IVA.
+                Cambiarla recalcula el precio de las variaciones; las ventas ya hechas no cambian.
+                </div>
+            '''
         }),
         ('⭐ Visibilidad', {
             'fields': ('es_destacado',),
@@ -84,6 +94,10 @@ class ProductoAdmin(admin.ModelAdmin):
         }),
     )
     
+    def save_model(self, request, obj, form, change):
+        obj._usuario_cambio = request.user  # Queda en el historial si cambia la casilla de IVA
+        super().save_model(request, obj, form, change)
+
     # --- Display methods ---
     
     def etiquetas_display(self, obj):

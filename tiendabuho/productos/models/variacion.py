@@ -12,6 +12,14 @@ from .configuracion import margen_por_defecto, iva_por_defecto, unidad_redondeo_
 PREFIJO_SKU = "BUHO-"
 DOS_DECIMALES = Decimal('0.01')
 
+# Color y talla de los productos que no tienen opciones (velas, aretes...)
+OPCION_UNICA = "Única"
+HEX_COLOR_UNICO = "#9E9E9E"
+
+
+def es_opcion_unica(nombre):
+    return (nombre or '').strip().casefold() == OPCION_UNICA.casefold()
+
 
 def sku_automatico(pk):
     return f"{PREFIJO_SKU}{pk:06d}"
@@ -83,7 +91,7 @@ class Variacion(models.Model):
         help_text="Costo de compra al proveedor"
     )
     
-    # GANANCIA (CONFIGURABLE) - MARGEN
+    # GANANCIA (CONFIGURABLE) - MARGEN: con el costo, define el precio de venta
     porcentaje_ganancia = models.DecimalField(
         max_digits=5,
         decimal_places=2,
@@ -105,7 +113,8 @@ class Variacion(models.Model):
         decimal_places=2,
         default=iva_por_defecto,  # ConfiguracionSistema.iva_porcentaje
         validators=[MinValueValidator(Decimal('0.00'))],
-        help_text="Porcentaje de IVA (ej: 19 para 19%)"
+        help_text="Tarifa de IVA de esta referencia (ej: 19 para 19%). Solo se cobra si el producto "
+                  "tiene marcada la casilla Aplica IVA."
     )
     
     # DESCUENTO
@@ -123,21 +132,21 @@ class Variacion(models.Model):
         decimal_places=2,
         default=Decimal('0.00'),
         editable=False,
-        help_text="Calculado: precio_compra + ganancia"
+        help_text="Calculado: costo total / (1 - margen), sin IVA y antes de descuento"
     )
-    
+
     precio_final = models.DecimalField(
         max_digits=12,
         decimal_places=2,
         default=Decimal('0.00'),
         editable=False,
-        help_text="Calculado: (precio_venta_sin_iva - descuento) + IVA"
+        help_text="Calculado: (precio sin IVA - descuento) + IVA si el producto lo aplica, redondeado"
     )
-    
+
     # ========== AUDITORÍA ==========
     fecha_creacion = models.DateTimeField(auto_now_add=True)
     fecha_actualizacion = models.DateTimeField(auto_now=True)
-    
+
     class Meta:
         unique_together = ('producto', 'color', 'talla')
         verbose_name = "Variación"
@@ -190,17 +199,25 @@ class Variacion(models.Model):
     
     @property
     def precio_venta_base(self):
-        """Precio calculado con MARGEN sobre costo total"""
+        """Precio sin IVA y antes de descuento: Costo Total / (1 - MARGEN)."""
         try:
             if self.porcentaje_ganancia >= 100:
                 return Decimal('0.00')  # Margen no puede ser 100% o más
-            
-            # Precio = Costo Total / (1 - MARGEN)
             margen_decimal = self.porcentaje_ganancia / Decimal('100')
             precio = self.costo_total / (Decimal('1') - margen_decimal)
             return self._redondear(precio)
         except (TypeError, ValueError, ArithmeticError):
             return Decimal('0.00')
+
+    @property
+    def aplica_iva(self):
+        """La casilla es del producto: sus variaciones la heredan."""
+        return bool(self.producto_id and self.producto.aplica_iva)
+
+    @property
+    def tasa_iva(self):
+        """IVA que se cobra: la tarifa de la variación si el producto aplica IVA, 0 si no."""
+        return (self.iva_porcentaje or Decimal('0.00')) if self.aplica_iva else Decimal('0.00')
     
     @property
     def descuento_monto(self):
@@ -230,26 +247,36 @@ class Variacion(models.Model):
         """Precio base menos descuento, antes de IVA y antes de redondear."""
         return self._redondear(max(self.precio_venta_base - self.descuento_monto, Decimal('0.00')))
 
-    @property
-    def precio_final_sin_redondeo(self):
-        iva = self._redondear(self.subtotal_sin_redondeo * (self.iva_porcentaje / Decimal('100')))
-        return self.subtotal_sin_redondeo + iva
+    def _con_iva(self, valor):
+        return valor + self._redondear(valor * (self.tasa_iva / Decimal('100')))
 
-    @property
-    def precio_final_calculado(self):
+    def _redondear_al_cliente(self, valor):
         """
-        Precio final al cliente, redondeado al múltiplo MÁS CERCANO de
+        Redondea un precio al cliente al múltiplo MÁS CERCANO de
         ConfiguracionSistema.unidad_redondeo (0 = sin redondeo).
         Ej. con unidad 100: 110.670 -> 110.700 ; 110.649 -> 110.600.
         """
-        final = self.precio_final_sin_redondeo
         unidad = self._unidad_redondeo()
         if not unidad or unidad <= 0:
-            return self._redondear(final)
-        redondeado = (final / unidad).quantize(Decimal('1'), rounding=ROUND_HALF_UP) * unidad
-        if redondeado <= 0 < final:
-            return self._redondear(final)  # Nunca redondear un precio positivo a 0
+            return self._redondear(valor)
+        redondeado = (valor / unidad).quantize(Decimal('1'), rounding=ROUND_HALF_UP) * unidad
+        if redondeado <= 0 < valor:
+            return self._redondear(valor)  # Nunca redondear un precio positivo a 0
         return self._redondear(redondeado)
+
+    @property
+    def precio_final_sin_redondeo(self):
+        return self._con_iva(self.subtotal_sin_redondeo)
+
+    @property
+    def precio_final_calculado(self):
+        """Precio final al cliente: (precio de lista - descuento) + IVA si aplica, redondeado."""
+        return self._redondear_al_cliente(self.precio_final_sin_redondeo)
+
+    @property
+    def precio_antes_descuento(self):
+        """Lo que pagaría el cliente sin descuento (con IVA si aplica), para el precio tachado."""
+        return self._redondear_al_cliente(self._con_iva(self.precio_venta_base))
 
     @property
     def subtotal(self):
@@ -258,7 +285,7 @@ class Variacion(models.Model):
         redondeado (subtotal = final / (1 + IVA)), para que
         subtotal + IVA sea exactamente lo que paga el cliente.
         """
-        factor_iva = Decimal('1') + self.iva_porcentaje / Decimal('100')
+        factor_iva = Decimal('1') + self.tasa_iva / Decimal('100')
         return self._redondear(self.precio_final_calculado / factor_iva)
 
     @property
@@ -275,15 +302,16 @@ class Variacion(models.Model):
     def ganancia_neta(self):
         """
         Ganancia real por unidad: lo que se cobra SIN IVA (ya con descuento)
-        menos el costo total. El IVA se le paga al Estado, no es ganancia.
+        menos el costo por unidad vendida (costo promedio + costos fijos),
+        el mismo que queda guardado en cada venta. El IVA no es ganancia.
         """
-        return self._redondear(self.subtotal - self.costo_total)
+        return self._redondear(self.subtotal - self.costo_venta_unitario)
 
     @property
     def margen_real_porcentaje(self):
-        """MARGEN REAL: qué porcentaje del precio sin IVA (con descuento) es ganancia"""
+        """MARGEN REAL: (precio sin IVA - costo) / precio sin IVA, en %."""
         subtotal = self.subtotal
-        if subtotal > Decimal('0.00') and self.costo_total > Decimal('0.00'):
+        if subtotal > Decimal('0.00') and self.costo_venta_unitario > Decimal('0.00'):
             return self._redondear(
                 (self.ganancia_neta / subtotal) * Decimal('100')
             )
@@ -292,10 +320,10 @@ class Variacion(models.Model):
     @property
     def markup_real_porcentaje(self):
         """MARKUP REAL: qué porcentaje sobre el costo es la ganancia (sin IVA)"""
-        costo_total = self.costo_total
-        if costo_total > Decimal('0.00'):
+        costo = self.costo_venta_unitario
+        if costo > Decimal('0.00'):
             return self._redondear(
-                (self.ganancia_neta / costo_total) * Decimal('100')
+                (self.ganancia_neta / costo) * Decimal('100')
             )
         return Decimal('0.00')
     
@@ -327,13 +355,16 @@ class Variacion(models.Model):
             'precio_compra': self.precio_compra,
             'costo_fijo_unitario': self.costo_fijo_unitario,
             'costo_total': self.costo_total,
-            
+            'costo_promedio': self.costo_promedio,
+            'costo_venta_unitario': self.costo_venta_unitario,
+
             # 1. GANANCIA (MARGEN)
             'porcentaje_ganancia': self.porcentaje_ganancia,
             'ganancia_monto': self.ganancia_monto,
-            
+
             # 2. PRECIO SIN IVA
             'precio_sin_iva': self.precio_venta_base,
+            'aplica_iva': self.aplica_iva,
             
             # 3. DESCUENTO
             'descuento_aplicado': self.descuento_aplicado.nombre if self.descuento_aplicado else None,
@@ -346,8 +377,8 @@ class Variacion(models.Model):
             'ajuste_redondeo': self.ajuste_redondeo,
             'subtotal': self.subtotal,
             
-            # 5. IVA
-            'iva_porcentaje': self.iva_porcentaje,
+            # 5. IVA (0 si la variación no aplica IVA)
+            'iva_porcentaje': self.tasa_iva,
             'iva_monto': self.iva_monto,
             
             # 6. PRECIO FINAL
@@ -396,7 +427,8 @@ class Variacion(models.Model):
             if self.pk:
                 anterior = (
                     Variacion.objects.filter(pk=self.pk)
-                    .values('precio_compra', 'precio_final')
+                    .values('precio_compra', 'costo_fijo_unitario', 'porcentaje_ganancia',
+                            'iva_porcentaje', 'precio_final')
                     .first()
                 )
             if anterior is None:
@@ -500,8 +532,17 @@ class Variacion(models.Model):
     def _registrar_cambio_precio(self, anterior):
         from .historial_precio import HistorialPrecio
 
-        cambio_compra = anterior['precio_compra'] != self.precio_compra
-        cambio_venta = anterior['precio_final'] != self.precio_final
+        # Cambio de costo: precio de compra o costos fijos. Cambio de venta: el precio
+        # final, el % de ganancia o la tarifa de IVA (aunque el redondeo deje igual el precio).
+        cambio_compra = (
+            anterior['precio_compra'] != self.precio_compra
+            or anterior['costo_fijo_unitario'] != self.costo_fijo_unitario
+        )
+        cambio_venta = (
+            anterior['precio_final'] != self.precio_final
+            or anterior['porcentaje_ganancia'] != self.porcentaje_ganancia
+            or anterior['iva_porcentaje'] != self.iva_porcentaje
+        )
         if not (cambio_compra or cambio_venta):
             return
         if cambio_compra and cambio_venta:
@@ -518,6 +559,10 @@ class Variacion(models.Model):
             precio_compra_nuevo=self.precio_compra,
             precio_venta_anterior=anterior['precio_final'],
             precio_venta_nuevo=self.precio_final,
+            costo_fijo_anterior=anterior['costo_fijo_unitario'],
+            costo_fijo_nuevo=self.costo_fijo_unitario,
+            porcentaje_ganancia_anterior=anterior['porcentaje_ganancia'],
+            porcentaje_ganancia_nuevo=self.porcentaje_ganancia,
             razon_cambio=getattr(self, '_razon_cambio', None) or None,
         )
     

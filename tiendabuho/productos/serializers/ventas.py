@@ -13,7 +13,7 @@ from rest_framework import serializers
 from productos.models import DetalleVenta, Pago, SaldoAFavor, Variacion, Venta
 
 from ..api.permisos import es_administrador
-from .base import ValidarModeloMixin
+from .base import SinCamposDeImpuestoMixin, ValidarModeloMixin
 
 MAX_PRODUCTOS_POR_PEDIDO = 50
 
@@ -96,7 +96,7 @@ def agrupar_productos(productos):
     return total
 
 
-class CrearVentaBase(ValidarModeloMixin, serializers.ModelSerializer):
+class CrearVentaBase(SinCamposDeImpuestoMixin, ValidarModeloMixin, serializers.ModelSerializer):
     productos = ProductoPedidoSerializer(many=True, write_only=True)
 
     def validate_productos(self, valor):
@@ -172,15 +172,15 @@ class VentaTiendaSerializer(CrearVentaBase):
         return venta
 
 
-class AgregarProductoSerializer(ProductoPedidoSerializer):
+class AgregarProductoSerializer(SinCamposDeImpuestoMixin, ProductoPedidoSerializer):
     pass
 
 
-class CambiarCantidadSerializer(serializers.Serializer):
+class CambiarCantidadSerializer(SinCamposDeImpuestoMixin, serializers.Serializer):
     cantidad = serializers.IntegerField(min_value=1, max_value=1000)
 
 
-class RegistrarPagoSerializer(serializers.Serializer):
+class RegistrarPagoSerializer(SinCamposDeImpuestoMixin, serializers.Serializer):
     metodo = serializers.ChoiceField(choices=[c for c in Pago.Metodo.choices if c[0] != Pago.Metodo.CAMBIO])
     monto = serializers.DecimalField(
         max_digits=12, decimal_places=2, min_value=Decimal('0.01'), required=False,

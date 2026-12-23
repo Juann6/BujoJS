@@ -42,11 +42,12 @@ class VariacionAdmin(admin.ModelAdmin):
         'precio_compra_display',
         'costo_fijo_display',
         'costo_total_display',
+        'aplica_iva_display',
         'precio_final_calculado_display',
         'stock_display',
         'margen_real_display'
     )
-    list_filter = ('producto__categoria', 'color', 'talla', 'descuento_aplicado')
+    list_filter = ('producto__categoria', 'producto__aplica_iva', 'color', 'talla', 'descuento_aplicado')
     search_fields = ('producto__nombre', 'sku', 'codigo_barras', 'color__nombre', 'talla__nombre')
     list_select_related = ('producto', 'color', 'talla', 'descuento_aplicado')
 
@@ -89,6 +90,8 @@ class VariacionAdmin(admin.ModelAdmin):
         'fecha_creacion', 
         'fecha_actualizacion',
         'ganancia_monto_display',
+        'aplica_iva_display',
+        'precio_antes_descuento_display',
         'precio_venta_base_display',
         'descuento_monto_display',
         'subtotal_display',
@@ -124,8 +127,10 @@ class VariacionAdmin(admin.ModelAdmin):
         ('📊 Configuración de Precios', {
             'fields': (
                 'porcentaje_ganancia',
+                'aplica_iva_display',
                 'iva_porcentaje',
                 'descuento_aplicado',
+                'precio_antes_descuento_display',
             ),
             'description': '''
                 <div style="background: #e8f4fd; padding: 10px; border-radius: 5px; margin: 10px 0; border-left: 4px solid #2196F3;">
@@ -136,7 +141,10 @@ class VariacionAdmin(admin.ModelAdmin):
                 <br>
                 <strong>Ejemplo:</strong> Costo Total $70.000, MARGEN 30%<br>
                 → Precio = $70.000 / (1 - 0.30) = $70.000 / 0.70 = $100.000<br>
-                → Ganancia real = $100.000 - $70.000 = $30.000 (30% del precio)
+                → Ganancia real = $100.000 - $70.000 = $30.000 (30% del precio)<br>
+                <br>
+                <strong>IVA:</strong> la casilla <strong>Aplica IVA</strong> está en el producto. Marcada, se suma la
+                tarifa de esta variación (por defecto 19%): $100.000 → $119.000. Sin marcar, el cliente paga $100.000.
                 </div>
             '''
         }),
@@ -261,6 +269,17 @@ class VariacionAdmin(admin.ModelAdmin):
             return "$0"
     ganancia_monto_display.short_description = 'Ganancia (MARKUP sobre costo)'
     
+    @admin.display(description='Aplica IVA (del producto)', boolean=True)
+    def aplica_iva_display(self, obj):
+        return obj.aplica_iva
+
+    def precio_antes_descuento_display(self, obj):
+        try:
+            return f"${float(obj.precio_antes_descuento):,.0f}"
+        except ERRORES_NUMERICOS:
+            return "$0"
+    precio_antes_descuento_display.short_description = 'Precio al cliente sin descuento'
+
     def precio_venta_base_display(self, obj):
         try:
             precio_base = obj.precio_venta_base if hasattr(obj, 'precio_venta_base') else obj.precio_venta_sin_iva
@@ -353,6 +372,8 @@ class VariacionAdmin(admin.ModelAdmin):
             subtotal = get_val('subtotal')
             iva_porcentaje = get_val('iva_porcentaje')
             iva_monto = get_val('iva_monto')
+            aplica_iva = desglose.get('aplica_iva', True)
+            costo_venta = get_val('costo_venta_unitario')
             precio_final = get_val('precio_final')
             margen_real = get_val('margen_real_porcentaje')
             markup_real = get_val('markup_real_porcentaje', 0)
@@ -381,10 +402,12 @@ class VariacionAdmin(admin.ModelAdmin):
                 filas.append(("<strong>= Subtotal (Base para IVA)</strong>", f"<strong>${subtotal:,.2f}</strong>"))
             
             filas.extend([
-                (f"🧾 + IVA ({iva_porcentaje:.1f}%)", f"${iva_monto:,.0f}"),
+                ((f"🧾 + IVA ({iva_porcentaje:.1f}%)", f"${iva_monto:,.0f}") if aplica_iva
+                 else ("🧾 IVA (el producto no aplica IVA)", "$0")),
                 ("<strong style='font-size: 1.1em; color: #2196F3;'>💰 PRECIO FINAL AL CLIENTE</strong>", 
                  f"<strong style='font-size: 1.1em; color: #2196F3;'>${precio_final:,.0f}</strong>"),
                 ("", ""),
+                ("📦 Costo por unidad vendida (promedio + fijos)", f"${costo_venta:,.0f}"),
                 ("<em>📊 Margen Real (ganancia/precio sin IVA)</em>", f"<em>{margen_real:.2f}%</em>"),
                 ("<em>📈 MARKUP Real (ganancia/costo)</em>", f"<em>{markup_real:.2f}%</em>"),
             ])

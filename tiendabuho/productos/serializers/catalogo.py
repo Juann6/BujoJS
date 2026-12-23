@@ -13,6 +13,7 @@ from productos.models import (
     Categoria, Color, Descuento, ImagenProducto, Producto, Talla, Variacion, unidades_apartadas,
 )
 from productos.models.configuracion import unidad_redondeo_actual
+from productos.models.variacion import es_opcion_unica
 
 from .base import ValidarModeloMixin, montos_a_texto
 
@@ -100,16 +101,21 @@ class VariacionPublicaSerializer(serializers.ModelSerializer):
     """Lo que ve cualquiera: sin costos ni márgenes."""
     color = ColorSerializer(read_only=True)
     talla = TallaSerializer(read_only=True)
+    precio_antes_descuento = serializers.DecimalField(
+        max_digits=12, decimal_places=2, read_only=True,
+        help_text="Lo que pagaría el cliente sin descuento (con IVA si aplica), para el precio tachado",
+    )
     precio_final = serializers.DecimalField(
         source='precio_final_calculado', max_digits=12, decimal_places=2, read_only=True,
-        help_text="Precio al cliente con IVA y descuento vigente",
+        help_text="Lo que paga el cliente: con el descuento vigente y con IVA si aplica",
     )
     descuento = serializers.SerializerMethodField()
     disponibles = serializers.SerializerMethodField()
 
     class Meta:
         model = Variacion
-        fields = ['id', 'sku', 'color', 'talla', 'precio_final', 'descuento', 'disponibles']
+        fields = ['id', 'sku', 'color', 'talla', 'precio_antes_descuento', 'precio_final', 'descuento',
+                  'disponibles']
 
     def get_descuento(self, obj) -> dict | None:
         d = obj.descuento_aplicado
@@ -133,14 +139,23 @@ class VariacionPersonalSerializer(VariacionPublicaSerializer):
 
     class Meta(VariacionPublicaSerializer.Meta):
         fields = ['id', 'producto', 'sku', 'codigo_barras', 'color', 'talla',
-                  'precio_final', 'descuento', 'stock', 'disponibles']
+                  'precio_antes_descuento', 'precio_final', 'descuento', 'stock', 'disponibles']
 
 
 class VariacionAdminSerializer(ValidarModeloMixin, serializers.ModelSerializer):
     """Para administradores: costos, márgenes y desglose. El stock solo se fija al crear."""
     precio_final = serializers.DecimalField(
         source='precio_final_calculado', max_digits=12, decimal_places=2, read_only=True,
+        help_text="Lo que paga el cliente: (precio sin IVA - descuento) + IVA si aplica, redondeado",
     )
+    precio_antes_descuento = serializers.DecimalField(
+        max_digits=12, decimal_places=2, read_only=True,
+        help_text="Lo que pagaría el cliente sin descuento (con IVA si aplica)",
+    )
+    aplica_iva = serializers.BooleanField(
+        read_only=True, help_text="Casilla del producto: se cambia en /productos/",
+    )
+    margen_real_porcentaje = serializers.DecimalField(max_digits=7, decimal_places=2, read_only=True)
     disponibles = serializers.SerializerMethodField()
     costo_venta_unitario = serializers.DecimalField(max_digits=12, decimal_places=2, read_only=True)
     desglose = serializers.SerializerMethodField()
@@ -150,8 +165,9 @@ class VariacionAdminSerializer(ValidarModeloMixin, serializers.ModelSerializer):
         fields = [
             'id', 'producto', 'color', 'talla', 'sku', 'codigo_barras', 'stock', 'disponibles',
             'precio_compra', 'costo_fijo_unitario', 'costo_promedio', 'costo_venta_unitario',
-            'porcentaje_ganancia', 'iva_porcentaje', 'descuento_aplicado',
-            'precio_venta_sin_iva', 'precio_final', 'desglose',
+            'porcentaje_ganancia', 'aplica_iva', 'iva_porcentaje', 'descuento_aplicado',
+            'precio_venta_sin_iva', 'precio_antes_descuento', 'precio_final', 'margen_real_porcentaje',
+            'desglose',
             'fecha_creacion', 'fecha_actualizacion',
         ]
         read_only_fields = ['costo_promedio', 'precio_venta_sin_iva', 'fecha_creacion', 'fecha_actualizacion']
@@ -212,15 +228,24 @@ class VariacionAdminSerializer(ValidarModeloMixin, serializers.ModelSerializer):
 
 class ProductoListaSerializer(serializers.ModelSerializer):
     categoria = CategoriaSerializer(read_only=True)
-    precio_desde = serializers.SerializerMethodField(help_text="Precio más bajo (con IVA) entre las variaciones")
+    precio_desde = serializers.SerializerMethodField(help_text="Precio más bajo al cliente (con IVA si aplica) entre las variaciones")
     disponible = serializers.SerializerMethodField()
     es_nuevo = serializers.BooleanField(read_only=True)
     imagen_principal = serializers.SerializerMethodField()
+    tiene_opciones = serializers.SerializerMethodField(
+        help_text="Falso si todas las variaciones son color Única y talla Única: el front oculta los selectores",
+    )
 
     class Meta:
         model = Producto
         fields = ['id', 'nombre', 'categoria', 'precio_desde', 'disponible', 'es_nuevo',
-                  'es_destacado', 'imagen_principal']
+                  'es_destacado', 'tiene_opciones', 'imagen_principal']
+
+    def get_tiene_opciones(self, obj) -> bool:
+        return any(
+            not (es_opcion_unica(v.color.nombre) and es_opcion_unica(v.talla.nombre))
+            for v in obj.variaciones.all()
+        )
 
     def get_precio_desde(self, obj) -> str | None:
         """Precio de la variación disponible más barata (o de la más barata si no hay disponibles)."""
@@ -249,8 +274,18 @@ class ProductoDetalleSerializer(ProductoListaSerializer):
 
 
 class ProductoEscrituraSerializer(serializers.ModelSerializer):
-    """El administrador crea y edita productos; las variaciones van por /variaciones/."""
+    """
+    El administrador crea y edita productos; las variaciones van por /variaciones/.
+    Es el único lugar de la API donde se decide si un producto lleva IVA.
+    """
     class Meta:
         model = Producto
-        fields = ['id', 'nombre', 'descripcion', 'categoria', 'activo', 'es_destacado']
+        fields = ['id', 'nombre', 'descripcion', 'categoria', 'activo', 'es_destacado', 'aplica_iva']
+        # Siempre marcada si no llega: en un formulario, una casilla ausente contaría como
+        # desmarcada. En una edición parcial (PATCH) no se toca.
+        extra_kwargs = {'aplica_iva': {'default': True}}
+
+    def update(self, instance, validated_data):
+        instance._usuario_cambio = self.context['request'].user  # Para el historial de precios
+        return super().update(instance, validated_data)
 

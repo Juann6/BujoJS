@@ -59,7 +59,7 @@ Después abre:
 - Panel de administración: http://127.0.0.1:8000/admin/
 - Documentación de la API: http://127.0.0.1:8000/api/v1/docs/
 
-Los valores del negocio (margen, IVA, redondeo, minutos de reserva, días para devolver, envío y alertas) se ajustan en el admin, en **Configuración de la tienda**.
+Los valores del negocio (margen sugerido, IVA predeterminado, redondeo, minutos de reserva, días para devolver, envío y alertas) se ajustan en el admin, en **Configuración de la tienda**.
 
 ## Comandos principales
 
@@ -142,6 +142,11 @@ La pasarela confirma o rechaza los pagos con `POST pagos/webhook/`. Cada petici�
 - **Stock:** las unidades disponibles son el stock menos las apartadas por pedidos en línea vigentes. Cada cambio de stock queda registrado como un movimiento de inventario.
 - **Pagos:** registrar el mismo pago dos veces no lo cobra dos veces. Al confirmar una venta, sus precios y costos quedan fijos.
 - **Costos:** el costo promedio ponderado se recalcula al recibir una compra. Es distinto del precio de compra que se escribe a mano.
+- **Precio de venta:** se calcula con el costo y el % de ganancia de cada variación: precio sin IVA = (precio de compra + costos fijos) / (1 − % de ganancia). Con costo $70.000 y 30 %, el precio sin IVA es $100.000. Si una variación nueva no trae %, toma el margen por defecto de la configuración. Solo un administrador cambia el costo, los costos fijos y el %, y cada cambio queda en el historial de precios con el usuario y la fecha.
+- **IVA:** cada producto tiene la casilla **Aplica IVA**, marcada por defecto, y sus variaciones la heredan. Cada variación tiene su tarifa (por defecto la de la configuración, 19 %), que el administrador puede cambiar para una referencia con otra tarifa. Marcada, se suma el IVA: $100.000 → $119.000. Sin marcar, el cliente paga $100.000 y la venta no lleva IVA. Solo el administrador decide el IVA: si un pedido, una venta en caja o un pago trae un campo de IVA (`aplica_iva`, `iva`, `iva_porcentaje`, `iva_monto`, `total_iva`, `modo_iva`, `impuesto`, `impuestos`), la API responde 400. Cambiar la casilla recalcula el precio de las variaciones, pero no altera las ventas pasadas.
+- **Precio final:** (precio sin IVA − descuento vigente) + IVA si aplica, redondeado según la configuración. La tienda pública muestra `precio_final`, `precio_antes_descuento` (para el precio tachado) y el descuento; nunca costos, porcentajes ni márgenes.
+- **Margen:** (precio sin IVA − costo por unidad vendida) / precio sin IVA. El costo por unidad vendida es el costo promedio más los costos fijos, el mismo que queda guardado en cada venta.
+- **Productos sin opciones:** para velas, aretes y similares se usan el color y la talla **Única**. Si todas las variaciones de un producto son Única/Única, el producto trae `tiene_opciones: false` y el front oculta los selectores.
 - **Compras:** pasan por borrador, recibida o anulada. Al recibir una compra, el stock sube.
 - **Devoluciones y cambios:** solo dentro del plazo configurado, y nunca modifican la venta original. El reembolso puede ser en dinero o en saldo a favor, y el saldo a favor sirve para pagar. Un cambio puede cobrar la diferencia, pero no la reembolsa. El envío no se devuelve.
 - **Caja:** cada vendedor necesita un turno abierto para cobrar en tienda. Los retiros y los ingresos de efectivo llevan un motivo. El cierre es ciego: el vendedor cuenta el efectivo sin ver el valor esperado, y si hay diferencia debe escribir una nota.

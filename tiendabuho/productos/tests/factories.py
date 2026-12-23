@@ -10,10 +10,10 @@ from productos.models import (
 )
 
 
-def crear_producto(nombre="Camiseta", activo=True, categoria=None):
+def crear_producto(nombre="Camiseta", activo=True, categoria=None, aplica_iva=True):
     if categoria is None:
         categoria, _ = Categoria.objects.get_or_create(nombre="Ropa", slug="ropa")
-    return Producto.objects.create(nombre=nombre, activo=activo, categoria=categoria)
+    return Producto.objects.create(nombre=nombre, activo=activo, categoria=categoria, aplica_iva=aplica_iva)
 
 
 def crear_variacion(producto=None, color="Rojo", talla="M", stock=10,

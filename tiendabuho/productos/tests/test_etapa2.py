@@ -17,22 +17,29 @@ from productos.models import (
     Variacion, crear_colores_predeterminados,
 )
 
+from productos.models.variacion import OPCION_UNICA
+
 from .factories import crear_descuento, crear_producto, crear_usuario, crear_variacion
+
+
+def colores_sin_unica():
+    """El color "Única" lo crea una migración; estas pruebas cuentan solo los demás."""
+    return Color.objects.exclude(nombre=OPCION_UNICA).count()
 
 
 class ColoresPredeterminadosTests(TestCase):
     def test_crea_todos_la_primera_vez_y_ninguno_la_segunda(self):
         self.assertIn(f"Creados {len(COLORES_PREDEFINIDOS)}", crear_colores_predeterminados())
-        self.assertEqual(Color.objects.count(), len(COLORES_PREDEFINIDOS))
+        self.assertEqual(colores_sin_unica(), len(COLORES_PREDEFINIDOS))
         self.assertIn("Creados 0", crear_colores_predeterminados())
-        self.assertEqual(Color.objects.count(), len(COLORES_PREDEFINIDOS))
+        self.assertEqual(colores_sin_unica(), len(COLORES_PREDEFINIDOS))
 
     def test_omite_los_que_ya_existen_por_nombre_o_hex(self):
         Color.objects.create(nombre="rojo", codigo_hex="#123456")     # mismo nombre que 'Rojo'
         Color.objects.create(nombre="Mi azul", codigo_hex="#0000ff")  # mismo HEX que 'Azul'
         crear_colores_predeterminados()
         # Los 2 existentes reemplazan a 'Rojo' y 'Azul': el total no cambia
-        self.assertEqual(Color.objects.count(), len(COLORES_PREDEFINIDOS))
+        self.assertEqual(colores_sin_unica(), len(COLORES_PREDEFINIDOS))
 
     def test_el_script_apunta_a_los_settings_del_proyecto(self):
         script = (Path(settings.BASE_DIR) / "crear_colores.py").read_text(encoding="utf-8")
@@ -77,7 +84,8 @@ class AdminFormatoTests(TestCase):
         self.v.precio_compra = None
         self.v.iva_porcentaje = None
         self.assertEqual(self.admin.precio_compra_display(self.v), "$0")
-        self.assertIn("N/A", str(self.admin.margen_real_display(self.v)))
+        # El margen sale del costo promedio, que sigue existiendo: la lista no se rompe
+        self.assertIn("%", str(self.admin.margen_real_display(self.v)))
 
 
 class DesgloseEscapaHtmlTests(TestCase):
@@ -153,7 +161,7 @@ class ColoresYTallasUnicosTests(TestCase):
         )
         self.assertEqual(resp.status_code, 200)
         self.assertContains(resp, "Ya existe un color con ese nombre.")
-        self.assertEqual(Color.objects.count(), 1)
+        self.assertEqual(colores_sin_unica(), 1)
 
 
 class ImagenPrincipalTests(TestCase):

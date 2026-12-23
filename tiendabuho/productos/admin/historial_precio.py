@@ -7,7 +7,8 @@ from ..models import HistorialPrecio
 
 @admin.register(HistorialPrecio)
 class HistorialPrecioAdmin(admin.ModelAdmin):
-    list_display = ('variacion_info', 'tipo_cambio_display', 'precios_cambio', 'fecha_cambio', 'usuario')
+    list_display = ('variacion_info', 'tipo_cambio_display', 'precios_cambio', 'ganancia_cambio',
+                    'costo_fijo_cambio', 'fecha_cambio', 'usuario')
     list_filter = ('tipo_cambio', 'fecha_cambio')
     search_fields = ('variacion__producto__nombre', 'razon_cambio', 'usuario__username')
     readonly_fields = ('fecha_cambio', 'usuario')
@@ -52,6 +53,23 @@ class HistorialPrecioAdmin(admin.ModelAdmin):
         return "Varios cambios"
     precios_cambio.short_description = 'Cambios'
     
+    @staticmethod
+    def _cambio(anterior, nuevo, formato):
+        if anterior is None and nuevo is None:
+            return "-"
+        if anterior == nuevo:
+            return formato(nuevo)
+        return format_html('{} → <strong>{}</strong>', formato(anterior or 0), formato(nuevo or 0))
+
+    def ganancia_cambio(self, obj):
+        return self._cambio(obj.porcentaje_ganancia_anterior, obj.porcentaje_ganancia_nuevo,
+                            lambda v: f"{float(v):.2f}%")
+    ganancia_cambio.short_description = '% ganancia'
+
+    def costo_fijo_cambio(self, obj):
+        return self._cambio(obj.costo_fijo_anterior, obj.costo_fijo_nuevo, lambda v: f"${float(v):,.0f}")
+    costo_fijo_cambio.short_description = 'Costos fijos'
+
     def get_queryset(self, request):
         return super().get_queryset(request).select_related(
             'variacion__producto', 'variacion__color', 'variacion__talla', 'usuario'
