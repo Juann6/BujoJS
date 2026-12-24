@@ -59,7 +59,7 @@ Después abre:
 - Panel de administración: http://127.0.0.1:8000/admin/
 - Documentación de la API: http://127.0.0.1:8000/api/v1/docs/
 
-Los valores del negocio (margen sugerido, IVA predeterminado, redondeo, minutos de reserva, días para devolver, envío sugerido, WhatsApp de la tienda, descuento máximo del vendedor y alertas) se ajustan en el admin, en **Configuración de la tienda**.
+Los valores del negocio (margen sugerido, IVA predeterminado, redondeo, minutos de reserva, días para devolver, envío sugerido, WhatsApp de la tienda, descuento máximo del vendedor y alertas) se ajustan en el admin, en **Configuración de la tienda**, o con `GET/PATCH tienda/configuracion/completa/` (solo administradores). Los porcentajes van de 0 a 100, salvo el margen por defecto, que llega hasta 99,99 % porque con 100 % el precio sería infinito. Los minutos de reserva y los días para devolver deben ser mayores que 0, y la alerta de margen bajo no puede superar la de margen alto. Queda registrado quién hizo el último cambio y cuándo.
 
 ## Comandos principales
 
@@ -98,7 +98,14 @@ Todas las rutas empiezan con `/api/v1/`. La documentación interactiva, con cada
 | `VENDEDOR` | Vender en tienda, manejar su turno de caja y registrar devoluciones. Ve todas las ventas de tienda y los pedidos en línea (para despacharlos), pero no los costos. |
 | `ADMINISTRADOR` | Todo, incluidos los costos, las compras, los proveedores y los reportes. |
 
-El rol se cambia en el admin. Al guardarlo, el usuario queda en el grupo de permisos que le corresponde.
+El rol se cambia en `usuarios/` o en el admin. Al guardarlo, el usuario queda en el grupo de permisos que le corresponde, y los vendedores y administradores tienen acceso al panel de Django.
+
+### Usuarios (solo administradores)
+
+- `GET/POST/PATCH usuarios/`, con filtros `?rol=` e `?is_active=` y búsqueda por usuario, nombre o correo. No hay `DELETE`: un usuario se desactiva con `is_active: false`, y desde ese momento no puede iniciar sesión ni usar sus tokens.
+- **Crear:** usuario, nombre, correo, rol y una contraseña temporal. El usuario creado así, o al que un administrador le cambia la contraseña en el panel, queda con `debe_cambiar_clave: true`. Hasta que la cambie, la API solo le deja ver `GET auth/yo/` y usar `POST auth/cambiar-clave/` (lo demás responde 403 con `codigo: "debe_cambiar_clave"`), y el panel lo lleva a cambiarla.
+- **Editar:** nombre, correo, rol e `is_active`. El usuario y la contraseña no se cambian desde aquí.
+- **Reglas:** nadie cambia su propio rol ni se desactiva a sí mismo; la tienda nunca se queda sin un administrador activo (los superusuarios cuentan); y un vendedor con un turno de caja abierto no se desactiva hasta cerrarlo.
 
 ### Rutas principales
 
@@ -108,6 +115,7 @@ El rol se cambia en el admin. Al guardarlo, el usuario queda en el grupo de perm
 | Tienda en línea (sin sesión) | `tienda/configuracion/`, `pedidos/cotizar/`, `pedidos/` (crear), `pedidos/consultar/`, `pedidos/{id}/pagar/` |
 | Ventas | `pedidos/` (en línea), `ventas/` (tienda), `pagos/`, `saldos-a-favor/` |
 | Operación | `inventario/movimientos/`, `proveedores/`, `compras/`, `devoluciones/`, `caja/turnos/` |
+| Administración (solo administradores) | `usuarios/`, `tienda/configuracion/completa/` |
 | Reportes (solo administradores) | `reportes/ventas/`, `reportes/mas-vendidos/`, `reportes/ganancia/`, `reportes/inventario/`, `reportes/caja/` |
 
 Los montos de dinero se devuelven como texto con dos decimales (por ejemplo `"45900.00"`) para no perder precisión.

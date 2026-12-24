@@ -1,3 +1,5 @@
+from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.core.validators import MinValueValidator, MaxValueValidator
 from django.db import models
 from decimal import Decimal
@@ -26,7 +28,7 @@ class ConfiguracionSistema(models.Model):
         max_digits=5,
         decimal_places=2,
         default=IVA_DEFAULT,
-        validators=[MinValueValidator(Decimal('0.00'))],
+        validators=[MinValueValidator(Decimal('0.00')), MaxValueValidator(Decimal('100.00'))],
         help_text="Porcentaje de IVA por defecto para variaciones nuevas (%)"
     )
     unidad_redondeo = models.DecimalField(
@@ -88,12 +90,14 @@ class ConfiguracionSistema(models.Model):
         max_digits=5,
         decimal_places=2,
         default=Decimal('10.00'),  # 10%
+        validators=[MinValueValidator(Decimal('0.00')), MaxValueValidator(Decimal('100.00'))],
         help_text="Alerta cuando margen es menor a (%)"
     )
     alerta_margen_alto = models.DecimalField(
         max_digits=5,
         decimal_places=2,
         default=Decimal('30.00'),  # 30%
+        validators=[MinValueValidator(Decimal('0.00')), MaxValueValidator(Decimal('100.00'))],
         help_text="Destacar cuando margen es mayor a (%)"
     )
     alerta_stock_bajo = models.PositiveIntegerField(
@@ -101,8 +105,18 @@ class ConfiguracionSistema(models.Model):
         help_text="Alerta cuando stock es menor a"
     )
     
-    # Fechas
+    # Último cambio
     fecha_actualizacion = models.DateTimeField(auto_now=True)
+    actualizado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, editable=False,
+        related_name='+', verbose_name="último cambio por",
+    )
+
+    def clean(self):
+        super().clean()
+        if (self.alerta_margen_bajo is not None and self.alerta_margen_alto is not None
+                and self.alerta_margen_bajo > self.alerta_margen_alto):
+            raise ValidationError({'alerta_margen_bajo': "La alerta de margen bajo no puede ser mayor que la de margen alto."})
     
     class Meta:
         verbose_name = "Configuración del Sistema"

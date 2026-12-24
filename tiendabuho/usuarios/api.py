@@ -10,7 +10,9 @@ from django.core.mail import send_mail
 from django.utils.encoding import force_bytes, force_str
 from django.utils.http import urlsafe_base64_decode, urlsafe_base64_encode
 from drf_spectacular.utils import extend_schema
-from rest_framework import generics, serializers
+from django.db import transaction
+from django.db.models import Q
+from rest_framework import generics, mixins, serializers, viewsets
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
@@ -22,8 +24,8 @@ Usuario = get_user_model()
 class UsuarioSerializer(serializers.ModelSerializer):
     class Meta:
         model = Usuario
-        fields = ['id', 'username', 'email', 'first_name', 'last_name', 'rol']
-        read_only_fields = ['id', 'username', 'rol']
+        fields = ['id', 'username', 'email', 'first_name', 'last_name', 'rol', 'debe_cambiar_clave']
+        read_only_fields = ['id', 'username', 'rol', 'debe_cambiar_clave']
 
 
 class RegistroSerializer(serializers.ModelSerializer):
@@ -178,3 +180,111 @@ class CambiarClaveView(LimiteClave, APIView):
         request.user.set_password(datos.validated_data['nueva'])
         request.user.save(update_fields=['password'])
         return Response({'detail': "Tu contraseña cambió."})
+
+
+# ---------- Usuarios (solo administradores) ----------
+
+class UsuarioAdminSerializer(serializers.ModelSerializer):
+    """
+    Crear: usuario, nombre, correo, rol y contraseña temporal (debe cambiarla al entrar).
+    Editar: nombre, correo, rol y activo. No se borra: se desactiva.
+    """
+    password = serializers.CharField(
+        write_only=True, required=False, style={'input_type': 'password'},
+        help_text="Contraseña temporal (solo al crear). El usuario debe cambiarla al entrar.",
+    )
+
+    class Meta:
+        model = Usuario
+        fields = ['id', 'username', 'first_name', 'last_name', 'email', 'rol', 'is_active',
+                  'debe_cambiar_clave', 'password', 'last_login', 'date_joined']
+        read_only_fields = ['id', 'debe_cambiar_clave', 'last_login', 'date_joined']
+        extra_kwargs = {'email': {'required': True, 'allow_blank': False}}
+
+    def get_fields(self):
+        campos = super().get_fields()
+        if self.instance is not None:
+            campos['username'].read_only = True  # El usuario no cambia
+            campos['password'].read_only = True  # La contraseña la cambia el propio usuario
+        return campos
+
+    def validate_email(self, valor):
+        valor = valor.strip().lower()
+        otros = Usuario.objects.filter(email__iexact=valor)
+        if self.instance is not None:
+            otros = otros.exclude(pk=self.instance.pk)
+        if otros.exists():
+            raise serializers.ValidationError("Ya existe una cuenta con ese correo.")
+        return valor
+
+    def validate(self, attrs):
+        if self.instance is None:
+            if not attrs.get('password'):
+                raise serializers.ValidationError({'password': ["Escribe una contraseña temporal."]})
+            temporal = Usuario(username=attrs.get('username'), email=attrs.get('email'),
+                               first_name=attrs.get('first_name', ''), last_name=attrs.get('last_name', ''))
+            try:
+                validate_password(attrs['password'], temporal)
+            except DjangoValidationError as e:
+                raise serializers.ValidationError({'password': list(e.messages)})
+        return attrs
+
+    def create(self, datos):
+        clave = datos.pop('password')
+        usuario = Usuario(**datos)
+        usuario.is_staff = usuario.rol in Usuario.ROLES_CON_PANEL
+        usuario.set_password(clave)
+        usuario.debe_cambiar_clave = True
+        usuario._clave_temporal = True
+        usuario.save()
+        return usuario
+
+    def update(self, usuario, datos):
+        quien = self.context['request'].user
+        nuevo_rol = datos.get('rol', usuario.rol)
+        nuevo_activo = datos.get('is_active', usuario.is_active)
+        with transaction.atomic():
+            # Bloquea a los administradores para que dos cambios a la vez no dejen la tienda sin ninguno
+            admins = list(Usuario.objects.select_for_update().filter(
+                Q(is_superuser=True) | Q(rol=Usuario.Rol.ADMINISTRADOR), is_active=True).order_by('pk'))
+            usuario = Usuario.objects.select_for_update().get(pk=usuario.pk)
+            if usuario.pk == quien.pk:
+                if nuevo_rol != usuario.rol:
+                    raise serializers.ValidationError({'rol': ["No puedes cambiar tu propio rol."]})
+                if not nuevo_activo:
+                    raise serializers.ValidationError({'is_active': ["No puedes desactivar tu propia cuenta."]})
+            seguira_admin = nuevo_activo and (usuario.is_superuser or nuevo_rol == Usuario.Rol.ADMINISTRADOR)
+            if usuario.es_administrador_activo() and not seguira_admin:
+                if not [a for a in admins if a.pk != usuario.pk]:
+                    raise serializers.ValidationError(
+                        "No se puede: es el último administrador activo de la tienda.")
+            if usuario.is_active and not nuevo_activo:
+                from productos.models import TurnoCaja
+                if TurnoCaja.abierto_de(usuario):
+                    raise serializers.ValidationError(
+                        {'is_active': ["Tiene un turno de caja abierto: ciérralo antes de desactivarlo."]})
+            for campo, valor in datos.items():
+                setattr(usuario, campo, valor)
+            if 'rol' in datos and not usuario.is_superuser:
+                usuario.is_staff = usuario.rol in Usuario.ROLES_CON_PANEL
+            usuario.save()
+        return usuario
+
+
+@extend_schema(tags=['Usuarios'])
+class UsuarioAdminViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins.CreateModelMixin,
+                          mixins.UpdateModelMixin, viewsets.GenericViewSet):
+    """Solo administradores. No hay borrado: un usuario se desactiva con is_active=false."""
+    serializer_class = UsuarioAdminSerializer
+    filterset_fields = ['rol', 'is_active']
+    search_fields = ['username', 'first_name', 'last_name', 'email']
+    ordering_fields = ['username', 'date_joined', 'last_login']
+    ordering = ['username']
+    http_method_names = ['get', 'post', 'patch', 'head', 'options']
+
+    def get_permissions(self):
+        from productos.api.permisos import EsAdministrador
+        return [EsAdministrador()]
+
+    def get_queryset(self):
+        return Usuario.objects.all()

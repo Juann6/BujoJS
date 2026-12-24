@@ -5,7 +5,9 @@ from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 from rest_framework.routers import DefaultRouter
 from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 
-from usuarios.api import CambiarClaveView, ConfirmarRecuperacionView, RecuperarClaveView, RegistroView, YoView
+from usuarios.api import (
+    CambiarClaveView, ConfirmarRecuperacionView, RecuperarClaveView, RegistroView, UsuarioAdminViewSet, YoView,
+)
 
 from .vistas import catalogo, operacion, reportes, ventas
 
@@ -26,6 +28,7 @@ router.register('proveedores', operacion.ProveedorViewSet, basename='proveedor')
 router.register('compras', operacion.CompraViewSet, basename='compra')
 router.register('devoluciones', operacion.DevolucionViewSet, basename='devolucion')
 router.register('caja/turnos', operacion.TurnoCajaViewSet, basename='turno')
+router.register('usuarios', UsuarioAdminViewSet, basename='usuario')
 
 TokenObtener = extend_schema_view(post=extend_schema(tags=['Cuenta'], summary="Iniciar sesión (JWT)"))(TokenObtainPairView)
 TokenRenovar = extend_schema_view(post=extend_schema(tags=['Cuenta'], summary="Renovar el token de acceso"))(TokenRefreshView)
@@ -33,6 +36,8 @@ TokenRenovar = extend_schema_view(post=extend_schema(tags=['Cuenta'], summary="R
 urlpatterns = [
     path('pagos/webhook/', ventas.WebhookPagoView.as_view(), name='pago-webhook'),
     path('tienda/configuracion/', ventas.ConfiguracionPublicaView.as_view(), name='tienda-configuracion'),
+    path('tienda/configuracion/completa/', ventas.ConfiguracionCompletaView.as_view(),
+         name='tienda-configuracion-completa'),
     path('', include(router.urls)),
     path('auth/token/', TokenObtener.as_view(), name='token'),
     path('auth/token/renovar/', TokenRenovar.as_view(), name='token-renovar'),

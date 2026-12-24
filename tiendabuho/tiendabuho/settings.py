@@ -79,6 +79,7 @@ MIDDLEWARE = [
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "usuarios.middleware.ClaveTemporalPanelMiddleware",  # contraseña temporal en el panel
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
@@ -175,8 +176,9 @@ REST_FRAMEWORK = {
     # Sesión por JWT (el front). La sesión de Django sirve para probar la API
     # navegable con el usuario del admin.
     "DEFAULT_AUTHENTICATION_CLASSES": [
-        "rest_framework_simplejwt.authentication.JWTAuthentication",
-        "rest_framework.authentication.SessionAuthentication",
+        # Como las de DRF y simplejwt, pero exigen cambiar la contraseña temporal
+        "usuarios.autenticacion.JWTConClaveTemporal",
+        "usuarios.autenticacion.SesionConClaveTemporal",
     ],
     # Cerrado por defecto: cada vista declara quién puede usarla
     "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],

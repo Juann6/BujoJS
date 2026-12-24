@@ -21,6 +21,11 @@ class Usuario(AbstractUser):
         choices=Rol.choices,
         default=Rol.CLIENTE,
     )
+    debe_cambiar_clave = models.BooleanField(
+        "debe cambiar la contraseña", default=False, db_default=False,
+        help_text="La contraseña es temporal (la puso un administrador): hasta cambiarla solo "
+                  "puede cambiar la contraseña.",
+    )
 
     objects = UsuarioManager()
 
@@ -30,7 +35,20 @@ class Usuario(AbstractUser):
 
     GRUPOS_POR_ROL = {"VENDEDOR": "Vendedores", "ADMINISTRADOR": "Administradores"}
 
+    ROLES_CON_PANEL = {"VENDEDOR", "ADMINISTRADOR"}
+
+    def es_administrador_activo(self):
+        return self.is_active and (self.is_superuser or self.rol == self.Rol.ADMINISTRADOR)
+
     def save(self, *args, **kwargs):
+        # Al cambiar la contraseña deja de ser temporal, salvo que la ponga un administrador
+        if self.pk and self.debe_cambiar_clave and not getattr(self, '_clave_temporal', False):
+            guardada = type(self).objects.filter(pk=self.pk).values_list('password', flat=True).first()
+            if guardada is not None and guardada != self.password:
+                self.debe_cambiar_clave = False
+                update_fields = kwargs.get('update_fields')
+                if update_fields is not None:
+                    kwargs['update_fields'] = set(update_fields) | {'debe_cambiar_clave'}
         super().save(*args, **kwargs)
         update_fields = kwargs.get('update_fields')
         if update_fields is None or 'rol' in update_fields:

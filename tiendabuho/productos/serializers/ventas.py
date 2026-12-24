@@ -10,7 +10,7 @@ from decimal import Decimal
 from django.db import transaction
 from rest_framework import serializers
 
-from productos.models import DetalleVenta, Pago, SaldoAFavor, Variacion, Venta
+from productos.models import ConfiguracionSistema, DetalleVenta, Pago, SaldoAFavor, Variacion, Venta
 from productos.models.ventas import TIPO_ENVIO, mensaje_producto_inactivo
 
 from ..api.permisos import es_administrador, es_personal
@@ -333,6 +333,16 @@ class ConfiguracionPublicaSerializer(serializers.Serializer):
     dias_devolucion = serializers.IntegerField()
     whatsapp_tienda = serializers.CharField()
     mensaje_envio = serializers.CharField()
+
+
+class ConfiguracionCompletaSerializer(ValidarModeloMixin, serializers.ModelSerializer):
+    """Toda la configuración de la tienda (solo administradores)."""
+    actualizado_por = serializers.CharField(source='actualizado_por.username', read_only=True, default=None)
+
+    class Meta:
+        model = ConfiguracionSistema
+        exclude = ['id']
+        read_only_fields = ['fecha_actualizacion']
 
 
 class WebhookPagoSerializer(serializers.Serializer):

@@ -18,7 +18,7 @@ from rest_framework.views import APIView
 from productos.models import DetalleVenta, Pago, SaldoAFavor, Variacion, Venta
 from productos.models.configuracion import ConfiguracionSistema, costo_envio_para, mensaje_envio_por_zona
 from productos.serializers.ventas import (
-    CobroSerializer, ConfiguracionPublicaSerializer, ConsultarPedidoSerializer, CotizacionSerializer,
+    CobroSerializer, ConfiguracionCompletaSerializer, ConfiguracionPublicaSerializer, ConsultarPedidoSerializer, CotizacionSerializer,
     CotizarSerializer, PagarPedidoSerializer, agrupar_productos,
 )
 from productos.serializers.ventas import (
@@ -444,3 +444,23 @@ class ConfiguracionPublicaView(APIView):
             'minutos_reserva': config.minutos_reserva, 'dias_devolucion': config.dias_devolucion,
             'whatsapp_tienda': config.whatsapp_tienda, 'mensaje_envio': mensaje_envio_por_zona(),
         }).data)
+
+
+@extend_schema(tags=['Configuración'])
+class ConfiguracionCompletaView(APIView):
+    """Solo administradores: toda la configuración de la tienda, con quién hizo el último cambio."""
+    permission_classes = [EsAdministrador]
+
+    @extend_schema(responses=ConfiguracionCompletaSerializer, summary="Ver toda la configuración")
+    def get(self, request):
+        config = ConfiguracionSistema.obtener_configuracion()
+        return Response(ConfiguracionCompletaSerializer(config).data)
+
+    @extend_schema(request=ConfiguracionCompletaSerializer, responses=ConfiguracionCompletaSerializer,
+                   summary="Cambiar la configuración")
+    def patch(self, request):
+        config = ConfiguracionSistema.obtener_configuracion()
+        datos = ConfiguracionCompletaSerializer(config, data=request.data, partial=True)
+        datos.is_valid(raise_exception=True)
+        datos.save(actualizado_por=request.user)
+        return Response(datos.data)

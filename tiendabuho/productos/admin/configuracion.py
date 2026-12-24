@@ -6,7 +6,12 @@ from ..models import ConfiguracionSistema
 
 @admin.register(ConfiguracionSistema)
 class ConfiguracionSistemaAdmin(admin.ModelAdmin):
-    list_display = ('margen_default', 'iva_porcentaje_display', 'unidad_redondeo', 'actualizado')
+    list_display = ('margen_default', 'iva_porcentaje_display', 'unidad_redondeo', 'actualizado', 'actualizado_por')
+    readonly_fields = ('actualizado_por', 'fecha_actualizacion')
+
+    def save_model(self, request, obj, form, change):
+        obj.actualizado_por = request.user  # Quién hizo el último cambio
+        super().save_model(request, obj, form, change)
     
     def iva_porcentaje_display(self, obj):
         return f"{obj.iva_porcentaje}%"
