@@ -48,7 +48,8 @@ front compile sin el servidor encendido.
 - `src/tienda/`: carrito en el navegador, pedidos guardados, filtros y consultas de la tienda.
 - `src/caja/`: turno, venta actual del vendedor y consultas de la caja. Las pantallas de la caja
   (`src/apps/caja/`) se descargan aparte (`perezosas.ts`), así la tienda en el celular no las carga.
-- `src/admin/`: consultas y tipos de la administración (productos, variaciones, compras, reportes).
+- `src/admin/`: consultas y tipos de la administración (productos, variaciones, compras, reportes;
+  `finanzas.ts`: ventas, gastos, flujo de caja, estado de resultados, usuarios y configuración).
   Sus pantallas (`src/apps/admin/`) también se descargan aparte.
 - `src/sesion/`: sesión (ingresar, salir, sesión vencida), guardas por rol y contraseña temporal.
 - `src/componentes/`: botones, campos, tablas, estados, diálogos.

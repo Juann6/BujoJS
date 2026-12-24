@@ -36,7 +36,9 @@ cambia la API: cada punto se resuelve en `tiendabuho/` en su propia etapa.
    - `variaciones/` y `variaciones/{id}/` declaran `VariacionPersonal`, pero a
      un administrador le responden (y le aceptan) `VariacionAdmin`.
    - `POST compras/{id}/escanear/`, `POST productos/{id}/variaciones/generar/`
-     y los `reportes/` no declaran su respuesta; `POST variaciones/etiquetas/`
+     y los `reportes/` (también `estado-resultados`, `flujo-caja` y `caja`) no
+     declaran su respuesta; el front los tipa a mano en `src/admin/api.ts` y
+     `src/admin/finanzas.ts`; `POST variaciones/etiquetas/`
      no declara su cuerpo.
    - `PATCH compras/{id}/` marca `numero_factura` como obligatorio aunque es una
      edición parcial.
@@ -45,6 +47,10 @@ cambia la API: cada punto se resuelve en `tiendabuho/` en su propia etapa.
 6. **`productos/` no filtra por `activo`.** La lista de productos de la
    administración separa activos e inactivos solo en la página que tiene a la
    vista. Arreglo sugerido: agregar `activo` a `filterset_fields`.
+
+7. **`reportes/caja/?usuario=` espera el id del usuario**, no el nombre de
+   usuario, y el esquema no lo dice. La pantalla de turnos lo elige de una
+   lista de vendedores y administradores.
 
 ## Resueltos
 
@@ -80,3 +86,9 @@ cambia la API: cada punto se resuelve en `tiendabuho/` en su propia etapa.
   `compras/{id}/etiquetas/`) y la subida de fotos (multipart) van por
   `src/api/archivos.ts`. Un código desconocido al recibir una compra (404 de
   `escanear/`) ofrece crear el producto con ese código.
+- **Ventas, finanzas y ajustes (fase 5):** todas las rutas de A10 a A19 ya
+  existen en la API (gastos, categorías de gasto, flujo de caja, estado de
+  resultados, usuarios y configuración); la columna «Falta en la API» de
+  `docs/front/funcionalidades.md` quedó desactualizada. El estado de resultados
+  muestra los valores tal como los calcula la API, sin sumar nada en el front.
+  Gastos, reportes y usuarios son solo para administradores en la API.

@@ -2,6 +2,7 @@ import { screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 
 import { abrirApp, conSesionDe, USUARIOS } from '../pruebas/app'
+import { apiDeFinanzas } from '../pruebas/finanzas'
 
 describe('estructuras de las tres aplicaciones', () => {
   it('la tienda tiene menú superior y barra inferior', async () => {
@@ -22,11 +23,12 @@ describe('estructuras de las tres aplicaciones', () => {
 
   it('la administración tiene menú lateral por grupos', async () => {
     conSesionDe(USUARIOS.admin)
+    apiDeFinanzas()
     abrirApp('/admin/gastos')
     const menu = await screen.findByRole('navigation', { name: 'Administración' })
     expect(menu).toHaveTextContent('Finanzas')
     expect(screen.getByRole('link', { name: 'Gastos' })).toHaveAttribute('aria-current', 'page')
-    expect(screen.getByRole('heading', { name: 'Gastos' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Gastos' })).toBeInTheDocument()
   })
 
   it('las direcciones que usa la API existen en el front', async () => {

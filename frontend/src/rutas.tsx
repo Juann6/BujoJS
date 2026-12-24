@@ -16,6 +16,16 @@ import {
   Proveedores as AdminProveedores,
   RecibirCompra as AdminRecibirCompra,
   VariacionesBloque as AdminVariacionesBloque,
+  Ventas as AdminVentas,
+  Pagos as AdminPagos,
+  Devoluciones as AdminDevoluciones,
+  Turnos as AdminTurnos,
+  Gastos as AdminGastos,
+  FlujoCaja as AdminFlujoCaja,
+  EstadoResultados as AdminEstadoResultados,
+  Reportes as AdminReportes,
+  Usuarios as AdminUsuarios,
+  Configuracion as AdminConfiguracion,
 } from './apps/admin/perezosas'
 import { EstructuraCaja } from './apps/caja/EstructuraCaja'
 import {
@@ -105,6 +115,16 @@ const ADMIN: Hechas = {
   'compras/:id/recibir': <AdminRecibirCompra />,
   proveedores: <AdminProveedores />,
   etiquetas: <AdminEtiquetas />,
+  ventas: <AdminVentas />,
+  pagos: <AdminPagos />,
+  devoluciones: <AdminDevoluciones />,
+  turnos: <AdminTurnos />,
+  gastos: <AdminGastos />,
+  'flujo-caja': <AdminFlujoCaja />,
+  'estado-resultados': <AdminEstadoResultados />,
+  reportes: <AdminReportes />,
+  usuarios: <AdminUsuarios />,
+  configuracion: <AdminConfiguracion />,
 }
 
 function hijas(pantallas: Pantalla[], hechas: Hechas = {}): RouteObject[] {

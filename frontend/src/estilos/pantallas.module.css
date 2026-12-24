@@ -552,3 +552,10 @@
   color: var(--tinta);
   border: 1px solid var(--linea);
 }
+
+/* Filas de subtotal y total en tablas de resultados */
+.filaTotal th,
+.filaTotal td {
+  font-weight: 700;
+  border-top: 2px solid var(--linea);
+}
