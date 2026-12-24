@@ -16,7 +16,7 @@ from rest_framework.views import APIView
 
 from productos.models import DetalleVenta, Pago, SaldoAFavor, Venta
 from productos.serializers.ventas import (
-    AgregarProductoSerializer, CambiarCantidadSerializer, MotivoSerializer, PagoSerializer,
+    AgregarProductoSerializer, CambiarCantidadSerializer, CambiarOrigenSerializer, FijarEnvioSerializer, MotivoSerializer, PagoSerializer,
     PedidoEnLineaSerializer, RegistrarPagoSerializer, SaldoAFavorSerializer, VentaSerializer,
     VentaTiendaSerializer, WebhookPagoSerializer,
 )
@@ -87,6 +87,23 @@ class VentaViewSet(mixins.CreateModelMixin, mixins.ListModelMixin, mixins.Retrie
         venta = ventas_con_detalle().get(pk=venta.pk)
         return Response(VentaSerializer(venta, context=self.get_serializer_context()).data, status=codigo)
 
+    @staticmethod
+    def _exigir_tienda_abierta(venta, accion):
+        if venta.canal != Venta.Canal.TIENDA or venta.estado != Venta.Estado.ABIERTA:
+            raise ValidationError(f"Solo se puede {accion} en ventas de tienda abiertas.")
+
+    @extend_schema(request=CambiarOrigenSerializer, responses=VentaSerializer,
+                   summary="Cambiar por dónde llegó la venta (solo ventas de tienda abiertas)")
+    def partial_update(self, request, pk=None):
+        venta = self.get_object()
+        datos = CambiarOrigenSerializer(data=request.data)
+        datos.is_valid(raise_exception=True)
+        with transaction.atomic():
+            venta._bloquear()
+            self._exigir_tienda_abierta(venta, "cambiar el origen")
+            Venta.objects.filter(pk=venta.pk).update(origen=datos.validated_data['origen'])
+        return self._responder(venta)
+
     # ----- productos -----
 
     @extend_schema(request=AgregarProductoSerializer, responses=VentaSerializer,
@@ -107,7 +124,12 @@ class VentaViewSet(mixins.CreateModelMixin, mixins.ListModelMixin, mixins.Retrie
         return self._responder(venta)
 
     @extend_schema(request=CambiarCantidadSerializer, responses=VentaSerializer,
-                   summary="Cambiar la cantidad de un producto (PATCH) o quitarlo (DELETE)")
+                   summary="Cambiar la cantidad o el descuento manual de un producto (PATCH), o quitarlo (DELETE)",
+                   description=(
+                       "El descuento manual es un monto para toda la línea, con IVA, y exige un motivo. "
+                       "Solo en ventas de tienda abiertas. Un vendedor puede descontar hasta el porcentaje "
+                       "de la configuración (si lo supera, 403); el administrador no tiene límite, pero la "
+                       "línea nunca queda por debajo de $0."))
     @action(detail=True, methods=['patch', 'delete'], url_path=r'productos/(?P<detalle_id>\d+)')
     def producto(self, request, pk=None, detalle_id=None):
         venta = self.get_object()
@@ -117,8 +139,34 @@ class VentaViewSet(mixins.CreateModelMixin, mixins.ListModelMixin, mixins.Retrie
         else:
             datos = CambiarCantidadSerializer(data=request.data)
             datos.is_valid(raise_exception=True)
-            detalle.cantidad = datos.validated_data['cantidad']
-            detalle.save()
+            d = datos.validated_data
+            with transaction.atomic():
+                if 'cantidad' in d:
+                    detalle.cantidad = d['cantidad']
+                if 'descuento_manual' in d:
+                    self._exigir_tienda_abierta(venta, "dar descuentos manuales")
+                    detalle.aplicar_descuento_manual(d['descuento_manual'], d.get('motivo', ''), request.user)
+                else:
+                    if detalle.descuento_manual > 0:
+                        # Al cambiar la cantidad se revisa de nuevo el descuento de quien lo dio
+                        detalle.validar_descuento_manual(detalle.descuento_manual_por)
+                    detalle.save()
+        return self._responder(venta)
+
+    # ----- envío -----
+
+    @extend_schema(request=FijarEnvioSerializer, responses=VentaSerializer,
+                   summary="Confirmar el costo del envío según la zona del cliente",
+                   description=(
+                       "El costo del envío depende de la zona. Un pedido en línea con envío no se puede "
+                       "pagar hasta que el personal lo confirme aquí; al hacerlo se renueva la reserva y el "
+                       "pago pendiente pasa a cubrir productos + envío."))
+    @action(detail=True, methods=['post'])
+    def envio(self, request, pk=None):
+        venta = self.get_object()
+        datos = FijarEnvioSerializer(data=request.data)
+        datos.is_valid(raise_exception=True)
+        venta.fijar_costo_envio(datos.validated_data['costo_envio'], request.user)
         return self._responder(venta)
 
     # ----- pagos y estados -----

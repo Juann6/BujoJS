@@ -18,7 +18,9 @@ from rest_framework import serializers
 from rest_framework.response import Response as RespuestaDRF
 from rest_framework.views import APIView
 
-from productos.models import DetalleVenta, Devolucion, LineaDevolucion, TurnoCaja, Variacion, Venta, unidades_apartadas
+from productos.models import (
+    DetalleVenta, Devolucion, LineaDevolucion, Pago, TurnoCaja, Variacion, Venta, unidades_apartadas,
+)
 
 from productos.serializers.base import montos_a_texto
 
@@ -36,6 +38,19 @@ ESTADOS_VENDIDOS = [Venta.Estado.PAGADA, Venta.Estado.ENVIADA, Venta.Estado.ENTR
 
 def multiplicar(a, b):
     return ExpressionWrapper(F(a) * F(b), output_field=DINERO)
+
+
+# Valor de una línea vendida con el descuento manual ya restado
+VALOR_LINEA_CON_IVA = ExpressionWrapper(F('cantidad') * F('precio_final') - F('descuento_manual'), output_field=DINERO)
+INGRESO_LINEA_SIN_IVA = ExpressionWrapper(
+    F('cantidad') * F('precio_sin_iva') - F('descuento_manual_sin_iva'), output_field=DINERO,
+)
+# Ingreso sin IVA que se devuelve: lo pagado por unidad (con el descuento manual repartido)
+INGRESO_DEVUELTO_SIN_IVA = ExpressionWrapper(
+    F('cantidad') * (F('detalle_venta__precio_sin_iva')
+                     - F('detalle_venta__descuento_manual_sin_iva') / F('detalle_venta__cantidad')),
+    output_field=DINERO,
+)
 
 
 class RangoFechas(serializers.Serializer):
@@ -98,7 +113,11 @@ TRUNCAR = {'dia': TruncDay, 'mes': TruncMonth}
 @extend_schema(tags=['Reportes'], responses=OpenApiTypes.OBJECT, parameters=PARAMETROS_FECHAS + [
     OpenApiParameter('agrupar', str, enum=['dia', 'mes'], description="Por defecto: dia")])
 class ReporteVentasView(ReporteBase):
-    """Total vendido, número de ventas y ticket promedio por período y canal, menos devoluciones."""
+    """
+    Total vendido, número de ventas y ticket promedio por período, canal y
+    origen, menos devoluciones. Incluye la lista de descuentos manuales dados
+    en caja (quién, cuánto y por qué).
+    """
     agrupaciones = TRUNCAR
     agrupar_por_defecto = 'dia'
 
@@ -135,6 +154,30 @@ class ReporteVentasView(ReporteBase):
             c['neto'] = c['total_vendido'] - c['devoluciones']
             c['ticket_promedio'] = (c['total_vendido'] / c['numero_ventas']).quantize(CERO) if c['numero_ventas'] else CERO
 
+        por_origen = {}
+        for v in self.ventas(d).values('origen').annotate(n=Count('id'), total=Sum('total_venta')):
+            por_origen[v['origen']] = {'origen': v['origen'], 'numero_ventas': v['n'],
+                                       'total_vendido': v['total'], 'devoluciones': CERO}
+        for x in self.devoluciones(d).values('venta__origen').annotate(total=Sum('valor_total')):
+            o = por_origen.setdefault(x['venta__origen'], {'origen': x['venta__origen'], 'numero_ventas': 0,
+                                                           'total_vendido': CERO, 'devoluciones': CERO})
+            o['devoluciones'] = x['total']
+        etiquetas = dict(Venta.Origen.choices)
+        for o in por_origen.values():
+            o['nombre'] = etiquetas.get(o['origen'], o['origen'])
+            o['neto'] = o['total_vendido'] - o['devoluciones']
+            o['ticket_promedio'] = (o['total_vendido'] / o['numero_ventas']).quantize(CERO) if o['numero_ventas'] else CERO
+
+        descuentos = [{
+            'venta': x.venta_id, 'fecha_pago': x.venta.fecha_pago, 'detalle': x.pk,
+            'producto': x.variacion.producto.nombre, 'sku': x.variacion.sku, 'cantidad': x.cantidad,
+            'precio_linea': x.total_bruto, 'descuento_manual': x.descuento_manual, 'total_linea': x.total_linea,
+            'motivo': x.descuento_manual_motivo,
+            'dado_por': x.descuento_manual_por.username if x.descuento_manual_por else None,
+        } for x in (DetalleVenta.objects.filter(venta__in=self.ventas(d), descuento_manual__gt=0)
+                    .select_related('venta', 'variacion__producto', 'descuento_manual_por')
+                    .order_by('venta__fecha_pago', 'pk'))]
+
         numero = sum(c['numero_ventas'] for c in por_canal.values())
         vendido = sum((c['total_vendido'] for c in por_canal.values()), CERO)
         devuelto = sum((c['devoluciones'] for c in por_canal.values()), CERO)
@@ -146,7 +189,13 @@ class ReporteVentasView(ReporteBase):
                 'ticket_promedio': (vendido / numero).quantize(CERO) if numero else CERO,
             },
             'por_canal': sorted(por_canal.values(), key=lambda c: c['canal']),
+            'por_origen': sorted(por_origen.values(), key=lambda o: -o['total_vendido']),
             'por_periodo': por_periodo,
+            'descuentos_manuales': {
+                'total': sum((x['descuento_manual'] for x in descuentos), CERO),
+                'cantidad': len(descuentos),
+                'detalle': descuentos,
+            },
         })
 
 
@@ -172,7 +221,7 @@ class ReporteMasVendidosView(ReporteBase):
 
         filas = {}
         for x in (DetalleVenta.objects.filter(venta__in=self.ventas(d)).values(*campos)
-                  .annotate(vendidas=Sum('cantidad'), valor=Sum(multiplicar('cantidad', 'precio_final')))):
+                  .annotate(vendidas=Sum('cantidad'), valor=Sum(VALOR_LINEA_CON_IVA))):
             clave = x[campos[0]]
             filas[clave] = {**self._datos(x, campos), 'unidades_vendidas': x['vendidas'],
                             'unidades_devueltas': 0, 'valor_vendido': x['valor']}
@@ -236,13 +285,13 @@ class ReporteGananciaView(ReporteBase):
         def fila(clave):
             return filas.setdefault(clave, {'id': clave[0], 'nombre': clave[1], 'ingresos': CERO, 'costo': CERO})
 
-        for x in detalles.annotate(ingresos=Sum(multiplicar('cantidad', 'precio_sin_iva')),
+        for x in detalles.annotate(ingresos=Sum(INGRESO_LINEA_SIN_IVA),
                                    costo=Sum(multiplicar('cantidad', 'costo_unitario'))):
             f = fila(clave_venta(x))
             f['ingresos'] += x['ingresos'] or CERO
             f['costo'] += x['costo'] or CERO
         for x in lineas.annotate(
-            ingresos=Sum(multiplicar('cantidad', 'detalle_venta__precio_sin_iva')),
+            ingresos=Sum(INGRESO_DEVUELTO_SIN_IVA),
             costo=Sum(multiplicar('cantidad', 'detalle_venta__costo_unitario'), filter=Q(reingresa_stock=True)),
         ):
             f = fila(clave_linea(x))
@@ -318,7 +367,11 @@ class ReporteInventarioView(ReporteBase):
 @extend_schema(tags=['Reportes'], responses=OpenApiTypes.OBJECT, parameters=PARAMETROS_FECHAS + [
     OpenApiParameter('usuario', int, description="Solo los turnos de este usuario")])
 class ReporteCajaView(ReporteBase):
-    """Turnos de caja abiertos en el período, con sus diferencias (faltantes y sobrantes)."""
+    """
+    Turnos de caja abiertos en el período, con sus diferencias (faltantes y
+    sobrantes) y lo cobrado con cada método de pago. Solo el efectivo cuenta
+    para el cierre.
+    """
 
     def get(self, request):
         d = self.parametros(request)
@@ -327,12 +380,20 @@ class ReporteCajaView(ReporteBase):
         ).order_by('fecha_apertura')
         if request.query_params.get('usuario'):
             turnos = turnos.filter(usuario_id=request.query_params['usuario'])
+        cobros = {}
+        for x in Pago.objects.filter(turno__in=turnos).values('turno_id', 'metodo').annotate(total=Sum('monto')):
+            cobros.setdefault(x['turno_id'], {})[x['metodo']] = x['total']
         filas = [{
             'turno': t.pk, 'usuario': t.usuario.username, 'estado': t.estado,
             'fecha_apertura': t.fecha_apertura, 'fecha_cierre': t.fecha_cierre,
             'efectivo_inicial': t.efectivo_inicial, 'efectivo_esperado': t.efectivo_esperado,
             'efectivo_contado': t.efectivo_contado, 'diferencia': t.diferencia, 'nota_cierre': t.nota_cierre,
+            'cobros_por_metodo': cobros.get(t.pk, {}),
         } for t in turnos]
+        por_metodo = {}
+        for metodos in cobros.values():
+            for metodo, total in metodos.items():
+                por_metodo[metodo] = por_metodo.get(metodo, CERO) + total
         cerrados = [f for f in filas if f['diferencia'] is not None]
         return Response({
             'desde': d['desde'], 'hasta': d['hasta'],
@@ -341,6 +402,7 @@ class ReporteCajaView(ReporteBase):
                 'faltantes': sum((f['diferencia'] for f in cerrados if f['diferencia'] < 0), CERO),
                 'sobrantes': sum((f['diferencia'] for f in cerrados if f['diferencia'] > 0), CERO),
                 'turnos_con_diferencia': sum(1 for f in cerrados if f['diferencia'] != 0),
+                'cobros_por_metodo': por_metodo,
             },
             'turnos': filas,
         })

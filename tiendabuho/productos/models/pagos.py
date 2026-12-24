@@ -17,7 +17,11 @@ class Pago(models.Model):
     class Metodo(models.TextChoices):
         EFECTIVO = 'EFECTIVO', 'Efectivo'
         TARJETA = 'TARJETA', 'Tarjeta (datáfono)'
-        TRANSFERENCIA = 'TRANSFERENCIA', 'Transferencia / Nequi / Daviplata'
+        TRANSFERENCIA = 'TRANSFERENCIA', 'Transferencia bancaria'
+        NEQUI = 'NEQUI', 'Nequi'
+        DAVIPLATA = 'DAVIPLATA', 'Daviplata'
+        QR = 'QR', 'Código QR'
+        LLAVE = 'LLAVE', 'Llave (Bre-B)'
         PASARELA = 'PASARELA', 'Pasarela de pago en línea'
         SALDO_A_FAVOR = 'SALDO_A_FAVOR', 'Saldo a favor'
         CAMBIO = 'CAMBIO', 'Crédito por cambio'
@@ -29,7 +33,10 @@ class Pago(models.Model):
         REEMBOLSADO = 'REEMBOLSADO', 'Reembolsado'
 
     # Métodos que solo tienen sentido en un canal
-    SOLO_TIENDA = {Metodo.EFECTIVO, Metodo.TARJETA, Metodo.CAMBIO}
+    SOLO_TIENDA = {
+        Metodo.EFECTIVO, Metodo.TARJETA, Metodo.NEQUI, Metodo.DAVIPLATA, Metodo.QR,
+        Metodo.LLAVE, Metodo.CAMBIO,
+    }
     SOLO_ONLINE = {Metodo.PASARELA}
 
     venta = models.ForeignKey('productos.Venta', on_delete=models.PROTECT, related_name='pagos')
@@ -98,7 +105,7 @@ class Pago(models.Model):
         except ObjectDoesNotExist:
             return
         if self.metodo in self.SOLO_TIENDA and venta.canal != Venta.Canal.TIENDA:
-            raise ValidationError({'metodo': "Efectivo y tarjeta solo se aceptan en la tienda."})
+            raise ValidationError({'metodo': f"{self.get_metodo_display()} solo se acepta en la tienda."})
         if self.metodo in self.SOLO_ONLINE and venta.canal != Venta.Canal.ONLINE:
             raise ValidationError({'metodo': "La pasarela solo se usa en pedidos en línea."})
         if self.metodo == self.Metodo.CAMBIO:
@@ -141,6 +148,11 @@ class Pago(models.Model):
             if pago.estado != self.Estado.PENDIENTE:
                 raise ValidationError(
                     f"Solo se puede confirmar un pago pendiente (este está {pago.get_estado_display().lower()})."
+                )
+            if pago.venta.envio_por_confirmar:
+                raise ValidationError(
+                    "El costo del envío de este pedido aún no está confirmado. "
+                    + pago.venta.mensaje_envio, code='envio_por_confirmar',
                 )
             if pago.venta.canal == Venta.Canal.TIENDA:
                 # Cobrar en la tienda exige un turno de caja abierto

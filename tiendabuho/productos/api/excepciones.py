@@ -87,7 +87,8 @@ def manejar_errores(exc, context):
     elif isinstance(exc, Http404):
         exc = exceptions.NotFound()
     elif isinstance(exc, DjangoPermissionDenied):
-        exc = exceptions.PermissionDenied()
+        # Conserva el mensaje de la regla (p. ej. el límite de descuento del vendedor)
+        exc = exceptions.PermissionDenied(str(exc) or None)
 
     respuesta = exception_handler(exc, context)
     if respuesta is not None:

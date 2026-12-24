@@ -59,7 +59,7 @@ Después abre:
 - Panel de administración: http://127.0.0.1:8000/admin/
 - Documentación de la API: http://127.0.0.1:8000/api/v1/docs/
 
-Los valores del negocio (margen sugerido, IVA predeterminado, redondeo, minutos de reserva, días para devolver, envío y alertas) se ajustan en el admin, en **Configuración de la tienda**.
+Los valores del negocio (margen sugerido, IVA predeterminado, redondeo, minutos de reserva, días para devolver, envío sugerido, WhatsApp de la tienda, descuento máximo del vendedor y alertas) se ajustan en el admin, en **Configuración de la tienda**.
 
 ## Comandos principales
 
@@ -150,6 +150,10 @@ La pasarela confirma o rechaza los pagos con `POST pagos/webhook/`. Cada petici�
 - **Compras:** pasan por borrador, recibida o anulada. Al recibir una compra, el stock sube.
 - **Devoluciones y cambios:** solo dentro del plazo configurado, y nunca modifican la venta original. El reembolso puede ser en dinero o en saldo a favor, y el saldo a favor sirve para pagar. Un cambio puede cobrar la diferencia, pero no la reembolsa. El envío no se devuelve.
 - **Caja:** cada vendedor necesita un turno abierto para cobrar en tienda. Los retiros y los ingresos de efectivo llevan un motivo. El cierre es ciego: el vendedor cuenta el efectivo sin ver el valor esperado, y si hay diferencia debe escribir una nota.
+- **Métodos de pago:** efectivo, tarjeta, Nequi, Daviplata, QR y llave (Bre-B) son de la tienda; transferencia bancaria, pasarela y saldo a favor también se usan en línea. El resumen del turno y `reportes/caja/` muestran el total de cada método, pero solo el efectivo cuenta para el cierre.
+- **Origen de la venta:** `origen` dice por dónde llegó la venta: `TIENDA_FISICA`, `WEB`, `INSTAGRAM`, `WHATSAPP`, `FERIA` u `OTRO`. Los pedidos en línea son siempre `WEB` (también los de clientes que llegan por Instagram o WhatsApp y compran en la página). En la caja el vendedor elige otro origen al crear la venta o con `PATCH ventas/{id}/` mientras esté abierta. Se puede filtrar `GET ventas/?origen=` y `reportes/ventas/` agrupa por origen.
+- **Descuento manual en caja:** `PATCH ventas/{id}/productos/{detalle_id}/` con `descuento_manual` (monto para toda la línea, con IVA) y `motivo` (obligatorio), solo en ventas de tienda abiertas. Se suma al descuento automático. Un vendedor puede descontar hasta el % de la configuración (10 % por defecto) de lo que paga el cliente por la línea; si lo supera, la API responde 403. El administrador no tiene límite, pero la línea nunca queda por debajo de $0. El descuento se reparte entre el precio sin IVA y el IVA, y el administrador ve siempre el valor real de la prenda sin IVA (`precio_sin_iva_con_descuento`, `subtotal_sin_iva`). `reportes/ventas/` lista cada descuento con quién lo dio y por qué; los reportes de ganancia y más vendidos ya lo restan, y una devolución reembolsa lo que realmente se pagó.
+- **Envío por zona:** el costo del envío depende de la zona. Un pedido en línea con envío a domicilio queda con `envio_por_confirmar: true` y un `mensaje_envio` que le pide al cliente escribir al WhatsApp de la tienda (se configura en el admin). Mientras tanto muestra el costo sugerido de la configuración, pero no se puede pagar. El personal confirma el costo con `POST ventas/{id}/envio/`; eso renueva la reserva y el pago pendiente pasa a cubrir productos + envío. En la tienda el vendedor también puede escribir el costo de envío de la zona.
 
 ## Estructura
 

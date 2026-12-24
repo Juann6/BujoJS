@@ -83,7 +83,7 @@ class VentaFiltro(FechasFiltro):
 
     class Meta:
         model = Venta
-        fields = ['canal', 'estado', 'vendedor', 'tipo_envio']
+        fields = ['canal', 'origen', 'estado', 'vendedor', 'tipo_envio']
 
 
 class PagoFiltro(FechasFiltro):

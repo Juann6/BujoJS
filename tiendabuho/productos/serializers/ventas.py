@@ -12,7 +12,7 @@ from rest_framework import serializers
 
 from productos.models import DetalleVenta, Pago, SaldoAFavor, Variacion, Venta
 
-from ..api.permisos import es_administrador
+from ..api.permisos import es_administrador, es_personal
 from .base import SinCamposDeImpuestoMixin, ValidarModeloMixin
 
 MAX_PRODUCTOS_POR_PEDIDO = 50
@@ -23,23 +23,48 @@ class DetalleVentaSerializer(serializers.ModelSerializer):
     sku = serializers.CharField(source='variacion.sku', read_only=True)
     color = serializers.CharField(source='variacion.color.nombre', read_only=True)
     talla = serializers.CharField(source='variacion.talla.nombre', read_only=True)
-    subtotal = serializers.SerializerMethodField()
+    total_bruto = serializers.SerializerMethodField(
+        help_text="Precio de la línea con IVA, antes del descuento manual (precio_final × cantidad).")
+    subtotal = serializers.SerializerMethodField(
+        help_text="Lo que paga el cliente por la línea: total_bruto − descuento_manual.")
+    subtotal_sin_iva = serializers.SerializerMethodField(
+        help_text="Valor real de la línea sin IVA, ya con el descuento manual.")
+    precio_sin_iva_con_descuento = serializers.SerializerMethodField(
+        help_text="Valor real de cada prenda sin IVA, ya con el descuento manual.")
+    descuento_manual_por = serializers.CharField(
+        source='descuento_manual_por.username', read_only=True, default=None)
 
     class Meta:
         model = DetalleVenta
         fields = ['id', 'variacion', 'producto', 'sku', 'color', 'talla', 'cantidad',
                   'precio_sin_iva', 'descuento_unitario', 'iva_porcentaje', 'iva_monto',
-                  'precio_final', 'subtotal', 'costo_unitario']
+                  'precio_final', 'total_bruto', 'descuento_manual', 'descuento_manual_sin_iva',
+                  'descuento_manual_motivo', 'descuento_manual_por', 'precio_sin_iva_con_descuento',
+                  'subtotal_sin_iva', 'subtotal', 'costo_unitario']
         read_only_fields = fields
 
+    def get_total_bruto(self, obj) -> str:
+        return f"{obj.total_bruto:.2f}"
+
     def get_subtotal(self, obj) -> str:
-        return f"{obj.precio_final * obj.cantidad:.2f}"
+        return f"{obj.total_linea:.2f}"
+
+    def get_subtotal_sin_iva(self, obj) -> str:
+        return f"{obj.subtotal_sin_iva:.2f}"
+
+    def get_precio_sin_iva_con_descuento(self, obj) -> str:
+        return f"{obj.precio_sin_iva_pagado_por_unidad():.2f}"
 
     def to_representation(self, instance):
         datos = super().to_representation(instance)
         request = self.context.get('request')
-        if not (request and es_administrador(request.user)):
+        usuario = request.user if request else None
+        if not es_administrador(usuario):
             datos.pop('costo_unitario')  # Los costos solo los ve el administrador
+        if not es_personal(usuario):
+            # El cliente ve el descuento, pero no quién lo dio ni el motivo interno
+            datos.pop('descuento_manual_motivo')
+            datos.pop('descuento_manual_por')
         return datos
 
 
@@ -59,13 +84,18 @@ class VentaSerializer(serializers.ModelSerializer):
     pagos = PagoSerializer(many=True, read_only=True)
     total_pagado = serializers.SerializerMethodField()
     saldo_pendiente = serializers.SerializerMethodField()
+    envio_por_confirmar = serializers.BooleanField(
+        read_only=True, help_text="Pedido en línea con envío cuyo costo aún no confirma la tienda: no se puede pagar.")
+    mensaje_envio = serializers.CharField(
+        read_only=True, help_text="Qué hacer para confirmar el envío (con el WhatsApp de la tienda). Vacío si no aplica.")
 
     class Meta:
         model = Venta
         fields = [
-            'id', 'canal', 'estado', 'cliente', 'nombre_cliente', 'email_cliente', 'telefono_cliente',
+            'id', 'canal', 'origen', 'estado', 'cliente', 'nombre_cliente', 'email_cliente', 'telefono_cliente',
             'vendedor', 'fecha_venta', 'tipo_envio', 'direccion_envio', 'ciudad_envio',
-            'subtotal', 'total_iva', 'costo_envio', 'total_venta', 'total_pagado', 'saldo_pendiente',
+            'subtotal', 'total_iva', 'costo_envio', 'costo_envio_confirmado', 'envio_por_confirmar',
+            'mensaje_envio', 'total_venta', 'total_pagado', 'saldo_pendiente',
             'reserva_vence_en', 'fecha_pago', 'motivo_cancelacion', 'fecha_cancelacion', 'notas',
             'detalles', 'pagos',
         ]
@@ -154,9 +184,15 @@ class VentaTiendaSerializer(CrearVentaBase):
     nombre_cliente = serializers.CharField(max_length=150, default="Cliente de mostrador")
     productos = ProductoPedidoSerializer(many=True, write_only=True, required=False)
 
+    origen = serializers.ChoiceField(
+        choices=[c for c in Venta.Origen.choices if c[0] != Venta.Origen.WEB],
+        default=Venta.Origen.TIENDA_FISICA,
+        help_text="Por dónde llegó la venta (la página web solo crea pedidos en línea).",
+    )
+
     class Meta:
         model = Venta
-        fields = ['nombre_cliente', 'email_cliente', 'telefono_cliente', 'cliente', 'tipo_envio',
+        fields = ['nombre_cliente', 'email_cliente', 'telefono_cliente', 'cliente', 'origen', 'tipo_envio',
                   'direccion_envio', 'ciudad_envio', 'notas', 'productos']
 
     def validate(self, attrs):
@@ -177,7 +213,34 @@ class AgregarProductoSerializer(SinCamposDeImpuestoMixin, ProductoPedidoSerializ
 
 
 class CambiarCantidadSerializer(SinCamposDeImpuestoMixin, serializers.Serializer):
-    cantidad = serializers.IntegerField(min_value=1, max_value=1000)
+    """Cambia la cantidad, el descuento manual o ambos (envía al menos uno)."""
+    cantidad = serializers.IntegerField(min_value=1, max_value=1000, required=False)
+    descuento_manual = serializers.DecimalField(
+        max_digits=12, decimal_places=2, min_value=Decimal('0.00'), required=False,
+        help_text="Monto para toda la línea, con IVA. 0 quita el descuento. Solo en ventas abiertas de tienda.",
+    )
+    motivo = serializers.CharField(
+        max_length=255, required=False, allow_blank=True,
+        help_text="Obligatorio si el descuento es mayor que 0.",
+    )
+
+    def validate(self, attrs):
+        if 'cantidad' not in attrs and 'descuento_manual' not in attrs:
+            raise serializers.ValidationError("Envía la cantidad, el descuento manual o ambos.")
+        if attrs.get('descuento_manual', Decimal('0')) > 0 and not attrs.get('motivo', '').strip():
+            raise serializers.ValidationError({'motivo': "Indica el motivo del descuento."})
+        return attrs
+
+
+class FijarEnvioSerializer(SinCamposDeImpuestoMixin, serializers.Serializer):
+    costo_envio = serializers.DecimalField(
+        max_digits=12, decimal_places=2, min_value=Decimal('0.00'),
+        help_text="Costo del envío para la zona del cliente, sin IVA (0 = envío gratis).",
+    )
+
+
+class CambiarOrigenSerializer(SinCamposDeImpuestoMixin, serializers.Serializer):
+    origen = serializers.ChoiceField(choices=[c for c in Venta.Origen.choices if c[0] != Venta.Origen.WEB])
 
 
 class RegistrarPagoSerializer(SinCamposDeImpuestoMixin, serializers.Serializer):

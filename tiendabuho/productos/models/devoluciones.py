@@ -86,7 +86,11 @@ class Devolucion(models.Model):
         choices=[
             ('EFECTIVO', 'Efectivo'),
             ('TARJETA', 'Tarjeta (datáfono)'),
-            ('TRANSFERENCIA', 'Transferencia / Nequi / Daviplata'),
+            ('TRANSFERENCIA', 'Transferencia bancaria'),
+            ('NEQUI', 'Nequi'),
+            ('DAVIPLATA', 'Daviplata'),
+            ('QR', 'Código QR'),
+            ('LLAVE', 'Llave (Bre-B)'),
             ('PASARELA', 'Pasarela de pago en línea'),
         ],
     )
@@ -230,7 +234,7 @@ class Devolucion(models.Model):
             # Precio congelado de la venta (con IVA)
             total = Decimal('0.00')
             for linea in lineas:
-                linea.precio_unitario = linea.detalle_venta.precio_final
+                linea.precio_unitario = linea.detalle_venta.precio_pagado_por_unidad()
                 LineaDevolucion.objects.filter(pk=linea.pk).update(precio_unitario=linea.precio_unitario)
                 total += linea.precio_unitario * linea.cantidad
 

@@ -31,6 +31,22 @@ class DetalleVentaInlineFormSet(BaseInlineFormSet):
                 raise ValidationError("La reserva de este pedido venció: ya no se pueden cambiar sus productos.")
             return
 
+        # Bajar la cantidad no puede dejar el descuento manual por encima del precio de la línea
+        for form in self.forms:
+            detalle = form.instance
+            if not getattr(form, 'cleaned_data', None) or not detalle.pk or not detalle.descuento_manual:
+                continue
+            if self.can_delete and self._should_delete_form(form):
+                continue
+            cantidad = form.cleaned_data.get('cantidad') or 0
+            if detalle.precio_final * cantidad < detalle.descuento_manual:
+                form.add_error('cantidad', (
+                    f"Esta línea tiene un descuento manual de ${float(detalle.descuento_manual):,.0f}: "
+                    "quítalo o redúcelo antes de bajar la cantidad."
+                ))
+        if any(self.errors):
+            return
+
         pedidas = defaultdict(int)
         for form in self.forms:
             if not getattr(form, 'cleaned_data', None):
@@ -58,13 +74,36 @@ class DetalleVentaInline(admin.TabularInline):
     model = DetalleVenta
     formset = DetalleVentaInlineFormSet
     extra = 1
-    readonly_fields = ('precio_sin_iva', 'iva_monto', 'precio_final', 'costo_unitario')
+    # El descuento manual se da desde la caja (API), que aplica el límite del vendedor;
+    # aquí solo se muestra.
+    readonly_fields = ('precio_sin_iva', 'iva_monto', 'precio_final', 'descuento_manual_display',
+                       'sin_iva_con_descuento', 'total_linea_display', 'costo_unitario')
 
     def get_fields(self, request, obj=None):
-        campos = ['variacion', 'cantidad', 'precio_sin_iva', 'iva_monto', 'precio_final']
+        campos = ['variacion', 'cantidad', 'precio_sin_iva', 'iva_monto', 'precio_final',
+                  'descuento_manual_display', 'sin_iva_con_descuento', 'total_linea_display']
         if es_administrador(request):
             campos.append('costo_unitario')  # Los vendedores no ven costos
         return campos
+
+    @admin.display(description="Descuento manual")
+    def descuento_manual_display(self, obj):
+        if not obj or not obj.pk or not obj.descuento_manual:
+            return "—"
+        quien = obj.descuento_manual_por.username if obj.descuento_manual_por else "?"
+        return f"${float(obj.descuento_manual):,.0f} ({obj.descuento_manual_motivo}; {quien})"
+
+    @admin.display(description="Prenda sin IVA (con descuento)")
+    def sin_iva_con_descuento(self, obj):
+        if not obj or not obj.pk:
+            return "—"
+        return f"${float(obj.precio_sin_iva_pagado_por_unidad()):,.2f}"
+
+    @admin.display(description="Total línea")
+    def total_linea_display(self, obj):
+        if not obj or not obj.pk:
+            return "—"
+        return f"${float(obj.total_linea):,.0f}"
 
     def _editable(self, obj):
         return obj is None or obj.es_editable
@@ -156,10 +195,10 @@ class VentaAdmin(AccionesSegurasMixin, admin.ModelAdmin):
     inlines = [DetalleVentaInline, PagoInline]
 
     list_display = (
-        'numero_venta', 'canal', 'nombre_cliente', 'vendedor', 'fecha_venta_display',
+        'numero_venta', 'canal', 'origen', 'nombre_cliente', 'vendedor', 'fecha_venta_display',
         'estado_display', 'total_venta_display', 'saldo_display',
     )
-    list_filter = ('canal', 'estado', 'tipo_envio', 'fecha_venta')
+    list_filter = ('canal', 'origen', 'estado', 'tipo_envio', 'fecha_venta')
     search_fields = ('nombre_cliente', 'email_cliente', 'telefono_cliente', 'vendedor__username')
     list_select_related = ('vendedor',)
     list_per_page = 30
@@ -167,19 +206,20 @@ class VentaAdmin(AccionesSegurasMixin, admin.ModelAdmin):
 
     readonly_fields = (
         'estado_display', 'subtotal_display', 'total_iva_display', 'costo_envio_display',
-        'total_venta_display', 'saldo_display', 'reserva_vence_en', 'fecha_pago',
+        'total_venta_display', 'saldo_display', 'reserva_vence_en', 'fecha_pago', 'costo_envio_confirmado',
         'motivo_cancelacion', 'fecha_cancelacion', 'cancelada_por',
         'fecha_creacion', 'fecha_actualizacion',
     )
 
     def get_fieldsets(self, request, obj=None):
         fieldsets = [
-            ('📋 Venta', {'fields': ('canal', 'estado_display', 'vendedor', 'fecha_venta')}),
+            ('📋 Venta', {'fields': ('canal', 'origen', 'estado_display', 'vendedor', 'fecha_venta')}),
             ('👤 Cliente', {'fields': ('cliente', 'nombre_cliente', 'email_cliente', 'telefono_cliente')}),
-            ('🚚 Entrega', {'fields': ('tipo_envio', 'direccion_envio', 'ciudad_envio')}),
+            ('🚚 Entrega', {'fields': ('tipo_envio', 'direccion_envio', 'ciudad_envio',
+                                      'costo_envio_confirmado')}),
             ('💰 Totales (los calcula el sistema)', {'fields': (
                 'subtotal_display', 'total_iva_display', 'costo_envio_display',
-                'total_venta_display', 'saldo_display', 'reserva_vence_en', 'fecha_pago',
+                'total_venta_display', 'saldo_display', 'reserva_vence_en', 'fecha_pago', 'costo_envio_confirmado',
             )}),
             ('📝 Notas', {'fields': ('notas',), 'classes': ('collapse',)}),
         ]
@@ -203,6 +243,8 @@ class VentaAdmin(AccionesSegurasMixin, admin.ModelAdmin):
         campos = list(super().get_readonly_fields(request, obj))
         if obj is not None:
             campos.append('canal')  # El canal no cambia después de crear la venta
+            if obj.canal == Venta.Canal.ONLINE or obj.estado != Venta.Estado.ABIERTA:
+                campos.append('origen')  # Solo se cambia en ventas de tienda abiertas
         return campos
 
     def get_changeform_initial_data(self, request):

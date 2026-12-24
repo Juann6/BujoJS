@@ -9,6 +9,7 @@ UNIDAD_REDONDEO_DEFAULT = Decimal('100.00')
 MINUTOS_RESERVA_DEFAULT = 30
 DIAS_DEVOLUCION_DEFAULT = 30
 COSTO_ENVIO_DEFAULT = Decimal('0.00')
+DESCUENTO_MAX_VENDEDOR_DEFAULT = Decimal('10.00')
 
 class ConfiguracionSistema(models.Model):
     """Configuración global del sistema (singleton)"""
@@ -53,7 +54,8 @@ class ConfiguracionSistema(models.Model):
         decimal_places=2,
         default=COSTO_ENVIO_DEFAULT,
         validators=[MinValueValidator(Decimal('0.00'))],
-        help_text="Costo de envío a domicilio (sin IVA, se suma aparte al total)"
+        help_text="Costo de envío SUGERIDO (sin IVA). El costo real depende de la zona: lo confirma "
+                  "el personal en cada pedido."
     )
     envio_gratis_desde = models.DecimalField(
         max_digits=12,
@@ -62,6 +64,23 @@ class ConfiguracionSistema(models.Model):
         blank=True,
         validators=[MinValueValidator(Decimal('0.00'))],
         help_text="Total de productos (con IVA) desde el cual el envío es gratis. Vacío = nunca es gratis"
+    )
+
+    whatsapp_tienda = models.CharField(
+        "WhatsApp de la tienda", max_length=20, blank=True,
+        help_text="Número al que el cliente escribe para saber el costo del envío a su zona "
+                  "(con indicativo, p. ej. +57 300 123 4567).",
+    )
+
+    # Caja
+    descuento_max_vendedor = models.DecimalField(
+        "descuento máximo del vendedor (%)",
+        max_digits=5,
+        decimal_places=2,
+        default=DESCUENTO_MAX_VENDEDOR_DEFAULT,
+        validators=[MinValueValidator(Decimal('0.00')), MaxValueValidator(Decimal('100.00'))],
+        help_text="Descuento manual máximo que un vendedor puede dar en caja, como % de lo que paga "
+                  "el cliente por la línea. El administrador no tiene límite.",
     )
 
     # Alertas
@@ -133,6 +152,23 @@ def minutos_reserva_actual():
 
 def dias_devolucion_actual():
     return _valor_configurado('dias_devolucion', DIAS_DEVOLUCION_DEFAULT)
+
+
+def descuento_max_vendedor_actual():
+    return _valor_configurado('descuento_max_vendedor', DESCUENTO_MAX_VENDEDOR_DEFAULT)
+
+
+def whatsapp_tienda_actual():
+    return _valor_configurado('whatsapp_tienda', '')
+
+
+def mensaje_envio_por_zona():
+    numero = whatsapp_tienda_actual()
+    if numero:
+        return (f"El costo del envío depende de tu zona. Escríbenos al WhatsApp {numero} para "
+                "confirmarlo; cuando lo confirmemos podrás pagar el pedido.")
+    return ("El costo del envío depende de tu zona. Te contactaremos para confirmarlo; "
+            "cuando lo confirmemos podrás pagar el pedido.")
 
 
 def costo_envio_para(total_productos):

@@ -205,6 +205,12 @@ SPECTACULAR_SETTINGS = {
     "SERVE_INCLUDE_SCHEMA": False,
     "SERVE_PERMISSIONS": ["rest_framework.permissions.AllowAny"],  # Documentación pública
     "COMPONENT_SPLIT_REQUEST": True,
+    # Nombres claros para los tipos de opciones que se repiten con distinto contenido
+    "ENUM_NAME_OVERRIDES": {
+        "OrigenVentaEnum": "productos.models.ventas.Venta.Origen",
+        "OrigenCajaEnum": [("TIENDA_FISICA", "Tienda física"), ("INSTAGRAM", "Instagram"),
+                           ("WHATSAPP", "WhatsApp"), ("FERIA", "Feria"), ("OTRO", "Otro")],
+    },
 }
 
 # Clave que la pasarela de pago envía en el encabezado X-Webhook-Secret al

@@ -299,6 +299,7 @@ class PedidoEnLineaTests(TestCase):
         DetalleVenta.objects.create(venta=pedido, variacion=self.v, cantidad=1)
         with self.assertRaises(ValidationError):
             pedido.marcar_enviada()  # todavía no está pagado
+        pedido.fijar_costo_envio(Decimal('0'))  # La tienda confirma el envío de la zona
         pedido = pagar(pedido)
         pedido.marcar_enviada()
         pedido.marcar_entregada()
@@ -345,7 +346,9 @@ class EnvioTests(TestCase):
         self.assertIn('ciudad_envio', ctx.exception.message_dict)
 
     def test_el_envio_queda_congelado_al_pagar(self):
-        p = pagar(self.pedido())
+        p = self.pedido()
+        p.fijar_costo_envio(Decimal('12000'))  # La tienda confirma el envío sugerido
+        p = pagar(p)
         ConfiguracionSistema.objects.filter(pk=1).update(costo_envio_fijo=Decimal('99000'))
         p.save()
         p.refresh_from_db()
