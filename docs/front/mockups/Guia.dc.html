@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Guía visual provisional</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="./buho.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.sw{display:flex;flex-direction:column;gap:8px;font-size:13px}
+.sw span:first-child{height:72px;border-radius:12px;border:1px solid rgba(0,0,0,.08)}
+.sw code{font-size:12px;color:var(--tinta-2)}
+h2{font-size:13px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--tinta-2)}
+</style>
+</helmet>
+<div style="width: 1200px; height: 900px; box-sizing: border-box; padding: 48px; background: var(--fondo); display: flex; flex-direction: column; gap: 32px">
+  <div style="display: flex; flex-direction: column; gap: 8px">
+    <h1 style="font-size: 32px">Guía visual provisional</h1>
+    <p class="muted" style="font-size: 15px; max-width: 760px; line-height: 1.5">Paleta neutra mientras llegan los colores y el logo del cliente. Todas las pantallas leen los colores de <strong>buho.css</strong>: al cambiar --marca y --acento ahí, cambian en todo el diseño y luego pasan tal cual al CSS de React.</p>
+  </div>
+  <section style="display: flex; flex-direction: column; gap: 14px">
+    <h2>Colores</h2>
+    <div style="display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 16px">
+      <div class="sw"><span style="background: var(--marca)"></span><strong>Marca</strong><code>--marca · provisional</code></div>
+      <div class="sw"><span style="background: var(--acento)"></span><strong>Acento</strong><code>--acento · provisional</code></div>
+      <div class="sw"><span style="background: var(--fondo)"></span><strong>Fondo</strong><code>--fondo</code></div>
+      <div class="sw"><span style="background: var(--superficie)"></span><strong>Superficie</strong><code>--superficie</code></div>
+      <div class="sw"><span style="background: var(--tinta)"></span><strong>Texto</strong><code>--tinta</code></div>
+      <div class="sw"><span style="background: var(--linea)"></span><strong>Líneas</strong><code>--linea</code></div>
+    </div>
+  </section>
+  <div style="display: flex; gap: 48px">
+    <section style="flex: 1; display: flex; flex-direction: column; gap: 14px">
+      <h2>Estados</h2>
+      <div style="display: flex; flex-wrap: wrap; gap: 10px"><span class="chip chip-ok">Pagado · Recibida</span><span class="chip chip-espera">Esperando pago · Borrador</span><span class="chip chip-info">Enviado · Turno abierto</span><span class="chip chip-error">Rechazado · Diferencia</span><span class="chip chip-cerrado">Cancelada · Vencida</span></div>
+      <p class="muted" style="font-size: 13px; line-height: 1.5">Verde terminó bien, amarillo espera una acción, azul en curso, rojo es un problema y gris cerrado sin efecto.</p>
+    </section>
+    <section style="flex: 1; display: flex; flex-direction: column; gap: 14px">
+      <h2>Tipografía · Inter</h2>
+      <div style="font-size: 32px; font-weight: 700">Título 32</div>
+      <div style="font-size: 18px; font-weight: 600">Subtítulo 18</div>
+      <div style="font-size: 15px">Texto 15 · precios en pesos sin decimales: $96.000</div>
+    </section>
+  </div>
+  <section style="display: flex; flex-direction: column; gap: 14px">
+    <h2>Componentes</h2>
+    <div style="display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-end">
+      <button type="button" class="btn">Botón principal</button>
+      <button type="button" class="btn btn-sec">Botón secundario</button>
+      <label class="campo" style="width: 240px">Campo<input type="text" value="Texto escrito"></label>
+      <div class="falta-api" style="width: 360px"><strong style="flex-shrink: 0">API</strong><span>Así se marca en los mockups lo que todavía falta en la API.</span></div>
+    </div>
+  </section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1200,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,39 @@
+/*
+ * Variables del sistema de diseño (de docs/front/buho.css).
+ * Los colores de la marca son PROVISIONALES: cuando el cliente envíe los suyos,
+ * se cambian solo aquí.
+ */
+:root {
+  /* Marca (provisional) */
+  --marca: #1f1e1b; /* botones principales y logo */
+  --marca-texto: #ffffff; /* texto sobre --marca */
+  --acento: #8a6a3d; /* precios con descuento, destacados */
+  --acento-suave: #f3ece2;
+
+  /* Superficies y texto */
+  --fondo: #f6f4ef;
+  --superficie: #ffffff;
+  --tinta: #1f1e1b;
+  --tinta-2: #5e5a53;
+  --linea: #e3dfd7;
+  --foto: #e9e5de;
+
+  /* Estados (texto y fondo de las etiquetas) */
+  --ok: #2f6b45;
+  --ok-bg: #e3f0e7;
+  --espera: #7a5200;
+  --espera-bg: #fbefd6;
+  --error: #a1362b;
+  --error-bg: #f8e3e0;
+  --info: #2c5282;
+  --info-bg: #e3ecf8;
+  --cerrado: #5f5b55;
+  --cerrado-bg: #ebe8e3;
+
+  /* Forma y medidas */
+  --radio: 10px;
+  --radio-tarjeta: 14px;
+  --tactil: 44px; /* área táctil mínima */
+  --fuente: 'Inter Variable', 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --foco: 0 0 0 3px color-mix(in srgb, var(--info) 45%, transparent);
+}

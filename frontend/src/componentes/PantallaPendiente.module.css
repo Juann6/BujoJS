@@ -1,0 +1,16 @@
+.pendiente {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 28px;
+  background: var(--superficie);
+  border: 1px dashed var(--linea);
+  border-radius: var(--radio-tarjeta);
+  color: var(--tinta-2);
+}
+
+.pendiente h1 {
+  font-size: 22px;
+  color: var(--tinta);
+}

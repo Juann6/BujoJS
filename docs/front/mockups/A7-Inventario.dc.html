@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>A7 Inventario</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="./buho.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.api{margin-left:auto;font-size:10px;font-weight:700;color:var(--espera);background:var(--espera-bg);border-radius:4px;padding:1px 5px}
+.kpi{flex:1 1 180px;padding:16px;display:flex;flex-direction:column;gap:4px}
+.kpi span{font-size:13px;color:var(--tinta-2)}
+.kpi strong{font-size:24px}
+.tab{height:40px;padding:0 14px;border:none;border-bottom:2px solid transparent;background:none;font:600 14px 'Inter',sans-serif;color:var(--tinta-2)}
+.tab.on{border-color:var(--marca);color:var(--tinta)}
+.mov{display:flex;justify-content:space-between;gap:8px;padding:10px 0;border-bottom:1px solid var(--linea);font-size:13px}
+</style>
+</helmet>
+<div class="app">
+  <nav class="lateral" aria-label="Administración">
+    <div class="logo"><span class="logo-marca">B</span>Búho</div>
+    <a href="A1-Inicio.dc.html">Inicio</a>
+    <div class="grupo">Catálogo</div>
+    <a href="A3-Producto.dc.html">Productos</a><a href="#">Descuentos</a><a href="#">Categorías, colores y tallas</a>
+    <div class="grupo">Operación</div>
+    <a class="activo" href="A7-Inventario.dc.html">Inventario</a><a href="A9-Compra.dc.html">Compras</a><a href="#">Proveedores</a>
+    <div class="grupo">Ventas</div>
+    <a href="#">Ventas y pedidos</a><a href="#">Pagos</a><a href="#">Devoluciones</a><a href="#">Turnos de caja</a>
+    <div class="grupo">Finanzas</div>
+    <a href="#">Gastos<span class="api">API</span></a><a href="#">Flujo de caja<span class="api">API</span></a><a href="A16-Resultados.dc.html">Estado de resultados</a><a href="#">Reportes</a>
+    <div class="grupo">Ajustes</div>
+    <a href="#">Usuarios<span class="api">API</span></a><a href="#">Configuración<span class="api">API</span></a>
+  </nav>
+  <main class="contenido">
+    <div style="display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between">
+      <h1 style="font-size: 24px">Inventario</h1>
+      <a class="btn" href="A9-Compra.dc.html">Registrar compra</a>
+    </div>
+    <div style="display: flex; flex-wrap: wrap; gap: 16px">
+      <div class="card kpi"><span>Unidades en stock</span><strong>[UNIDADES]</strong></div>
+      <div class="card kpi"><span>Valor al costo</span><strong>[VALOR]</strong></div>
+      <div class="card kpi"><span>Apartadas por pedidos en línea</span><strong>[APARTADAS]</strong></div>
+      <div class="card kpi"><span>Con poco stock</span><strong style="color: var(--error)">6</strong></div>
+    </div>
+    <div style="display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start">
+      <section class="card" style="flex: 999 1 560px; min-width: 0; padding: 8px 20px 20px; display: flex; flex-direction: column; gap: 12px">
+        <div role="tablist" style="display: flex; gap: 4px; border-bottom: 1px solid var(--linea)"><button type="button" role="tab" aria-selected="true" class="tab on">Existencias</button><button type="button" role="tab" aria-selected="false" class="tab">Movimientos</button></div>
+        <div style="display: flex; flex-wrap: wrap; gap: 10px"><label class="campo" style="flex: 2 1 220px"><span style="position: absolute; left: -9999px">Buscar</span><input type="search" placeholder="Buscar por producto o SKU"></label><label class="campo" style="flex: 1 1 160px"><span style="position: absolute; left: -9999px">Categoría</span><select><option>Todas las categorías</option></select></label><label class="campo" style="flex: 1 1 160px"><span style="position: absolute; left: -9999px">Filtro</span><select><option>Solo poco stock</option><option>Todo</option></select></label></div>
+        <div style="overflow-x: auto">
+          <table class="t" style="min-width: 620px">
+            <thead><tr><th scope="col" style="width: 40%">Variación</th><th scope="col" style="width: 18%">SKU</th><th scope="col" style="width: 12%" class="num">Stock</th><th scope="col" style="width: 12%" class="num">Apartadas</th><th scope="col" style="width: 18%" class="num">Disponibles</th></tr></thead>
+            <tbody>
+              <tr><td>Buzo Flor · Beige · S</td><td class="muted">BHO001-BE-S</td><td class="num">1</td><td class="num">1</td><td class="num" style="color: var(--error); font-weight: 600">0</td></tr>
+              <tr><td>Buzo rayas cuello redondo · Azul · S</td><td class="muted">BHO040-AZ-S</td><td class="num">1</td><td class="num">1</td><td class="num" style="color: var(--error); font-weight: 600">0</td></tr>
+              <tr><td>Gorro negro · Única</td><td class="muted">BHO081</td><td class="num">1</td><td class="num">0</td><td class="num">1</td></tr>
+              <tr><td>Chaqueta Zay varias · M</td><td class="muted">BHO032-M</td><td class="num">2</td><td class="num">0</td><td class="num">2</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+      <aside style="flex: 1 1 320px; min-width: 0; display: flex; flex-direction: column; gap: 16px">
+        <div class="card" style="padding: 20px; display: flex; flex-direction: column; gap: 12px">
+          <h2 style="font-size: 16px">Ajuste manual</h2>
+          <label class="campo">Variación<input type="text" value="Gorro negro · Única"></label>
+          <div style="display: flex; gap: 10px"><label class="campo" style="flex: 1">Tipo<select><option>Ajuste</option><option>Entrada</option></select></label><label class="campo" style="width: 110px">Cantidad<input type="text" value="−1"></label></div>
+          <label class="campo">Motivo (obligatorio)<input type="text" value="Prenda dañada en exhibición"></label>
+          <button type="button" class="btn" style="width: 100%">Registrar ajuste</button>
+          <p class="muted" style="font-size: 12.5px">No se pueden quitar unidades apartadas por pedidos en línea.</p>
+        </div>
+        <div class="card" style="padding: 16px 20px">
+          <h2 style="font-size: 15px; margin-bottom: 4px">Últimos movimientos</h2>
+          <div class="mov"><span><strong>Venta</strong> · Buzo Flor M</span><span>−1</span></div>
+          <div class="mov"><span><strong>Entrada</strong> · Compra 58</span><span style="color: var(--ok)">+12</span></div>
+          <div class="mov" style="border-bottom: none"><span><strong>Devolución</strong> · Venta 2290</span><span style="color: var(--ok)">+1</span></div>
+        </div>
+      </aside>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

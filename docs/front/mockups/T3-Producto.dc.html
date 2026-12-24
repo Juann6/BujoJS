@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>T3 Producto</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="./buho.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+main>*{flex-shrink:0}
+.talla{min-width:52px;height:44px;border-radius:10px;border:1px solid var(--linea);background:var(--superficie);font:600 14px 'Inter',sans-serif;color:var(--tinta)}
+.talla.on{border:2px solid var(--marca)}
+.talla:disabled{color:#a8a39b;text-decoration:line-through;background:var(--fondo)}
+.color{width:36px;height:36px;border-radius:50%;border:1px solid rgba(0,0,0,.15);padding:0}
+.color.on{outline:2px solid var(--marca);outline-offset:3px}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; background: var(--superficie); display: flex; flex-direction: column; overflow: hidden">
+  <main style="flex: 1; overflow: auto; display: flex; flex-direction: column">
+    <div class="foto" data-picture-slot style="width: 100%; aspect-ratio: 4 / 4.4; border-radius: 0; position: relative">Fotos del producto (deslizar)
+      <a href="T2-Catalogo.dc.html" aria-label="Volver" style="position: absolute; top: 14px; left: 14px; width: 44px; height: 44px; border-radius: 50%; background: var(--superficie); display: flex; align-items: center; justify-content: center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></a>
+      <span style="position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); display: flex; gap: 6px" aria-hidden="true"><span style="width: 18px; height: 6px; border-radius: 3px; background: var(--tinta)"></span><span style="width: 6px; height: 6px; border-radius: 3px; background: #b5afa5"></span><span style="width: 6px; height: 6px; border-radius: 3px; background: #b5afa5"></span></span>
+    </div>
+    <div style="padding: 18px 16px 24px; display: flex; flex-direction: column; gap: 18px">
+      <div style="display: flex; flex-direction: column; gap: 6px">
+        <span class="muted" style="font-size: 13px">Ropa · Buzos</span>
+        <h1 style="font-size: 22px; line-height: 1.2">Buzo Flor</h1>
+        <div style="display: flex; align-items: baseline; gap: 10px"><span class="precio-desc" style="font-size: 22px; font-weight: 700">$96.000</span><span class="precio-antes" style="font-size: 15px">$120.000</span><span class="chip" style="background: var(--acento-suave); color: var(--acento)">−20 % hasta el 31 dic</span></div>
+      </div>
+      <fieldset style="border: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 10px">
+        <legend style="font-size: 14px; font-weight: 600; padding: 0; margin-bottom: 10px">Color: <span style="font-weight: 400">Beige</span></legend>
+        <div style="display: flex; gap: 14px"><button type="button" class="color on" aria-label="Beige" style="background: #d8c7a6"></button><button type="button" class="color" aria-label="Negro" style="background: #222"></button><button type="button" class="color" aria-label="Verde" style="background: #5f7558"></button></div>
+      </fieldset>
+      <fieldset style="border: none; padding: 0; margin: 0">
+        <legend style="font-size: 14px; font-weight: 600; padding: 0; margin-bottom: 10px">Talla</legend>
+        <div style="display: flex; gap: 8px"><button type="button" class="talla" disabled aria-label="S, agotada">S</button><button type="button" class="talla on">M</button><button type="button" class="talla">L</button><button type="button" class="talla">XL</button></div>
+        <p style="font-size: 13px; color: var(--espera); margin-top: 10px; font-weight: 500">Quedan 2 en talla M</p>
+      </fieldset>
+      <div style="display: flex; flex-direction: column; gap: 6px">
+        <h2 style="font-size: 14px">Descripción</h2>
+        <p class="muted" style="font-size: 14px; line-height: 1.5">[Descripción del producto que escribe el administrador: material, corte y cuidados.]</p>
+      </div>
+    </div>
+  </main>
+  <div style="padding: 12px 16px 20px; border-top: 1px solid var(--linea); display: flex; gap: 10px; background: var(--superficie)">
+    <div style="display: flex; align-items: center; border: 1px solid var(--linea); border-radius: 10px">
+      <button type="button" aria-label="Menos" style="width: 44px; height: 54px; border: none; background: none; font-size: 20px">−</button><span style="width: 24px; text-align: center; font-weight: 600">1</span><button type="button" aria-label="Más" style="width: 44px; height: 54px; border: none; background: none; font-size: 20px">+</button>
+    </div>
+    <a class="btn btn-grande" href="T4-Carrito.dc.html" style="flex: 1">Agregar al carrito</a>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

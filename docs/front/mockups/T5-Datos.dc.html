@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>T5 Datos y envío</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="./buho.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+main>*{flex-shrink:0}
+.opcion{display:flex;gap:12px;align-items:flex-start;padding:14px;border:1px solid var(--linea);border-radius:12px;background:var(--superficie);font-size:14px}
+.opcion.on{border:2px solid var(--marca)}
+.opcion input{width:20px;height:20px;margin:0;accent-color:var(--marca)}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; background: var(--fondo); display: flex; flex-direction: column; overflow: hidden">
+  <header style="display: flex; align-items: center; gap: 8px; padding: 14px 12px; background: var(--superficie); border-bottom: 1px solid var(--linea)">
+    <a href="T4-Carrito.dc.html" aria-label="Volver" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></a>
+    <div style="display: flex; flex-direction: column"><h1 style="font-size: 18px">Tus datos</h1><span class="muted" style="font-size: 12px">Paso 1 de 2 · luego pagas</span></div>
+  </header>
+  <main style="flex: 1; overflow: auto; padding: 16px; display: flex; flex-direction: column; gap: 14px">
+    <p style="font-size: 13px" class="muted">Puedes comprar sin cuenta. ¿Ya tienes una? <a href="#" style="color: var(--tinta); font-weight: 600">Ingresar</a></p>
+    <label class="campo">Nombre completo<input type="text" value="Laura Gómez"></label>
+    <label class="campo">Correo<input type="email" value="laura@correo.com"></label>
+    <label class="campo">Celular<input type="tel" value="300 123 4567"></label>
+    <fieldset style="border: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px">
+      <legend style="font-size: 13px; font-weight: 600; color: var(--tinta-2); padding: 0; margin-bottom: 8px">¿Cómo lo recibes?</legend>
+      <label class="opcion"><input type="radio" name="envio"><span style="flex: 1"><strong>Recoger en la tienda</strong><br><span class="muted">Gratis</span></span></label>
+      <label class="opcion on"><input type="radio" name="envio" checked><span style="flex: 1"><strong>Envío a domicilio</strong><br><span class="muted">[COSTO DE ENVÍO] · gratis desde [MONTO]</span></span></label>
+    </fieldset>
+    <label class="campo">Dirección<input type="text" value="Calle 45 # 12-30, apto 402"></label>
+    <label class="campo">Ciudad<input type="text" value="Bogotá"></label>
+    <div class="falta-api"><strong style="flex-shrink: 0">API</strong><span>Falta una ruta pública con el costo de envío y el monto para envío gratis, para mostrarlos antes de crear el pedido.</span></div>
+  </main>
+  <div style="padding: 12px 16px 20px; border-top: 1px solid var(--linea); background: var(--superficie); display: flex; flex-direction: column; gap: 10px">
+    <div style="display: flex; justify-content: space-between; font-size: 15px"><span class="muted">Total con envío</span><strong>$306.000 + envío</strong></div>
+    <a class="btn btn-grande" href="T6-Pago.dc.html" style="width: 100%">Confirmar pedido e ir a pagar</a>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

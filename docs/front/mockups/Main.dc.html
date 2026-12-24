@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>T1 Inicio de la tienda</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="./buho.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.cat{display:flex;flex-direction:column;align-items:center;gap:6px;font-size:12px;font-weight:500;text-decoration:none;color:var(--tinta)}
+.cat span:first-child{width:64px;height:64px;border-radius:50%;background:#e9e5de}
+.prod{display:flex;flex-direction:column;gap:6px;text-decoration:none;color:var(--tinta)}
+.nav a{flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;font-size:11px;font-weight:500;text-decoration:none;color:var(--tinta-2);padding-top:8px}
+.nav a.on{color:var(--tinta)}
+main>*{flex-shrink:0}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; background: var(--fondo); display: flex; flex-direction: column; overflow: hidden; position: relative">
+  <header style="display: flex; align-items: center; justify-content: space-between; padding: 14px 16px; background: var(--superficie); border-bottom: 1px solid var(--linea)">
+    <button type="button" aria-label="Menú" style="width: 44px; height: 44px; border: none; background: none; display: flex; align-items: center; justify-content: center"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+    <div style="display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 18px; letter-spacing: .12em"><span class="logo-marca" style="width: 28px; height: 28px">B</span>BÚHO</div>
+    <a href="T4-Carrito.dc.html" aria-label="Carrito, 2 productos" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; position: relative"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M5 8h14l-1.2 11H6.2z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/></svg><span style="position: absolute; top: 6px; right: 4px; min-width: 18px; height: 18px; border-radius: 9px; background: var(--marca); color: var(--marca-texto); font-size: 11px; font-weight: 700; display: flex; align-items: center; justify-content: center">2</span></a>
+  </header>
+  <main style="flex: 1; overflow: auto; padding: 16px; display: flex; flex-direction: column; gap: 22px">
+    <label class="campo" style="position: relative"><span style="position: absolute; left: -9999px">Buscar</span><input type="search" placeholder="Buscar buzos, chaquetas, aretes…" style="padding-left: 40px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#5e5a53" stroke-width="2" aria-hidden="true" style="position: absolute; left: 13px; top: 13px"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg></label>
+    <div data-picture-slot style="position: relative; width: 100%; aspect-ratio: 16 / 10; border-radius: 16px; background: #d9d3c8; overflow: hidden; display: flex; align-items: flex-end">
+      <div style="padding: 18px; display: flex; flex-direction: column; gap: 8px; background: linear-gradient(rgba(0,0,0,0), rgba(0,0,0,.82) 30%); width: 100%; color: #fff">
+        <span style="font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase">Nuevos esta semana</span>
+        <h1 style="font-size: 24px; line-height: 1.15">Chaquetas y buzos para diciembre</h1>
+        <a href="T2-Catalogo.dc.html" style="align-self: flex-start; color: #fff; font-size: 14px; font-weight: 600">Ver lo nuevo →</a>
+      </div>
+    </div>
+    <section style="display: flex; flex-direction: column; gap: 12px">
+      <h2 style="font-size: 17px">Categorías</h2>
+      <div style="display: flex; justify-content: space-between">
+        <a class="cat" href="T2-Catalogo.dc.html"><span></span><span>Ropa</span></a>
+        <a class="cat" href="T2-Catalogo.dc.html"><span></span><span>Joyería</span></a>
+        <a class="cat" href="T2-Catalogo.dc.html"><span></span><span>Artesanías</span></a>
+        <a class="cat" href="T2-Catalogo.dc.html"><span></span><span>Hogar</span></a>
+      </div>
+    </section>
+    <section style="display: flex; flex-direction: column; gap: 12px; padding-bottom: 8px">
+      <div style="display: flex; justify-content: space-between; align-items: baseline"><h2 style="font-size: 17px">Destacados</h2><a href="T2-Catalogo.dc.html" style="font-size: 14px; font-weight: 600">Ver todo</a></div>
+      <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px">
+        <a class="prod" href="T3-Producto.dc.html">
+          <div class="foto" data-picture-slot style="width: 100%; aspect-ratio: 3 / 4; position: relative">Foto<span class="chip chip-info" style="position: absolute; top: 8px; left: 8px">Nuevo</span></div>
+          <span style="font-size: 14px; font-weight: 500">Chaqueta Zay Animal Print</span>
+          <span style="font-size: 15px; font-weight: 700">$210.000</span>
+        </a>
+        <a class="prod" href="T3-Producto.dc.html">
+          <div class="foto" data-picture-slot style="width: 100%; aspect-ratio: 3 / 4; position: relative">Foto<span class="chip" style="position: absolute; top: 8px; left: 8px; background: var(--acento); color: #fff">−20 %</span></div>
+          <span style="font-size: 14px; font-weight: 500">Buzo Flor</span>
+          <span style="font-size: 15px; font-weight: 700"><span class="precio-desc">$96.000</span> <span class="precio-antes" style="font-size: 13px">$120.000</span></span>
+        </a>
+      </div>
+    </section>
+  </main>
+  <nav class="nav" aria-label="Principal" style="display: flex; height: 64px; background: var(--superficie); border-top: 1px solid var(--linea)">
+    <a class="on" href="Main.dc.html"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 11 12 4l8 7v9H4z"/></svg>Inicio</a>
+    <a href="T2-Catalogo.dc.html"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="4" y="4" width="7" height="7"/><rect x="13" y="4" width="7" height="7"/><rect x="4" y="13" width="7" height="7"/><rect x="13" y="13" width="7" height="7"/></svg>Catálogo</a>
+    <a href="T4-Carrito.dc.html"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M5 8h14l-1.2 11H6.2z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/></svg>Carrito</a>
+    <a href="T7-Confirmado.dc.html"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 20c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>Mi cuenta</a>
+  </nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

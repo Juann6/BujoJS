@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>A1 Inicio de la administración</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="./buho.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.kpi{flex:1 1 200px;padding:18px;display:flex;flex-direction:column;gap:6px}
+.kpi span:first-child{font-size:13px;color:var(--tinta-2);font-weight:500}
+.kpi strong{font-size:28px;font-weight:700;letter-spacing:-.01em}
+.api{margin-left:auto;font-size:10px;font-weight:700;color:var(--espera);background:var(--espera-bg);border-radius:4px;padding:1px 5px}
+</style>
+</helmet>
+<div class="app">
+  <nav class="lateral" aria-label="Administración">
+    <div class="logo"><span class="logo-marca">B</span>Búho</div>
+    <a class="activo" href="A1-Inicio.dc.html">Inicio</a>
+    <div class="grupo">Catálogo</div>
+    <a href="A3-Producto.dc.html">Productos</a><a href="#">Descuentos</a><a href="#">Categorías, colores y tallas</a>
+    <div class="grupo">Operación</div>
+    <a href="A7-Inventario.dc.html">Inventario</a><a href="A9-Compra.dc.html">Compras</a><a href="#">Proveedores</a>
+    <div class="grupo">Ventas</div>
+    <a href="#">Ventas y pedidos</a><a href="#">Pagos</a><a href="#">Devoluciones</a><a href="#">Turnos de caja</a>
+    <div class="grupo">Finanzas</div>
+    <a href="#">Gastos<span class="api">API</span></a><a href="#">Flujo de caja<span class="api">API</span></a><a href="A16-Resultados.dc.html">Estado de resultados</a><a href="#">Reportes</a>
+    <div class="grupo">Ajustes</div>
+    <a href="#">Usuarios<span class="api">API</span></a><a href="#">Configuración<span class="api">API</span></a>
+  </nav>
+  <main class="contenido">
+    <div style="display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between">
+      <div><h1 style="font-size: 24px">Inicio</h1><p class="muted" style="font-size: 14px">Diciembre 2026, hasta hoy</p></div>
+      <div style="display: flex; gap: 8px"><select aria-label="Periodo" style="height: 44px; border: 1px solid var(--linea); border-radius: 10px; padding: 0 12px; font: 500 14px 'Inter', sans-serif; background: var(--superficie)"><option>Este mes</option><option>Hoy</option><option>Últimos 30 días</option></select><a class="btn" href="A3-Producto.dc.html">+ Nuevo producto</a></div>
+    </div>
+    <div style="display: flex; flex-wrap: wrap; gap: 16px">
+      <div class="card kpi"><span>Ventas</span><strong>$11.173.600</strong><span class="muted" style="font-size: 12.5px">Tienda y en línea</span></div>
+      <div class="card kpi"><span>Ganancia bruta</span><strong>$6.027.404</strong><span class="muted" style="font-size: 12.5px">Margen 54 %</span></div>
+      <div class="card kpi"><span>Pedidos por despachar</span><strong>3</strong><span style="font-size: 12.5px; color: var(--espera); font-weight: 600">El más antiguo, hace 2 días</span></div>
+      <div class="card kpi"><span>Productos con poco stock</span><strong>6</strong><span class="muted" style="font-size: 12.5px">Menos de 5 unidades</span></div>
+    </div>
+    <div style="display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start">
+      <section class="card" style="flex: 1 1 420px; min-width: 0; padding: 18px; display: flex; flex-direction: column; gap: 10px">
+        <div style="display: flex; justify-content: space-between; align-items: center"><h2 style="font-size: 16px">Pedidos en línea por despachar</h2><a href="#" style="font-size: 14px; font-weight: 600">Ver todos</a></div>
+        <div style="overflow-x: auto">
+          <table class="t">
+            <thead><tr><th scope="col" style="width: 18%">Pedido</th><th scope="col" style="width: 34%">Cliente</th><th scope="col" style="width: 22%">Estado</th><th scope="col" style="width: 26%" class="num">Total</th></tr></thead>
+            <tbody>
+              <tr><td>1042</td><td>Laura Gómez</td><td><span class="chip chip-ok">Pagado</span></td><td class="num">$306.000</td></tr>
+              <tr><td>1039</td><td>Andrés P.</td><td><span class="chip chip-ok">Pagado</span></td><td class="num">$120.000</td></tr>
+              <tr><td>1036</td><td>María José R.</td><td><span class="chip chip-info">Enviado</span></td><td class="num">$210.000</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+      <section class="card" style="flex: 1 1 420px; min-width: 0; padding: 18px; display: flex; flex-direction: column; gap: 10px">
+        <div style="display: flex; justify-content: space-between; align-items: center"><h2 style="font-size: 16px">Poco stock</h2><a href="A7-Inventario.dc.html" style="font-size: 14px; font-weight: 600">Ir a inventario</a></div>
+        <div style="overflow-x: auto">
+          <table class="t">
+            <thead><tr><th scope="col" style="width: 58%">Variación</th><th scope="col" style="width: 21%" class="num">Stock</th><th scope="col" style="width: 21%" class="num">Disponibles</th></tr></thead>
+            <tbody>
+              <tr><td>Buzo Flor · Beige · S</td><td class="num">1</td><td class="num" style="color: var(--error); font-weight: 600">0</td></tr>
+              <tr><td>Gorro negro · Única</td><td class="num">1</td><td class="num">1</td></tr>
+              <tr><td>Chaqueta Zay varias · M</td><td class="num">2</td><td class="num">2</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

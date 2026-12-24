@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>C6 Devolución o cambio</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="./buho.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.seg{display:flex;border:1px solid var(--linea);border-radius:10px;overflow:hidden}
+.seg button{flex:1;height:44px;border:none;background:var(--superficie);font:600 14px 'Inter',sans-serif;color:var(--tinta-2)}
+.seg button.on{background:var(--marca);color:var(--marca-texto)}
+.opcion{display:flex;gap:10px;align-items:flex-start;padding:12px;border:1px solid var(--linea);border-radius:10px;font-size:14px}
+.opcion.on{border:2px solid var(--marca)}
+.opcion input{width:18px;height:18px;margin:2px 0 0;accent-color:var(--marca)}
+.t input[type=checkbox]{width:20px;height:20px;accent-color:var(--marca)}
+</style>
+</helmet>
+<div style="min-height: 100vh; background: var(--fondo); display: flex; flex-direction: column">
+  <header style="display: flex; align-items: center; gap: 12px; padding: 12px 24px; background: var(--superficie); border-bottom: 1px solid var(--linea)">
+    <a href="C2-Venta.dc.html" class="btn btn-sec">← Volver a la caja</a>
+    <h1 style="font-size: 18px">Devolución o cambio</h1>
+  </header>
+  <div style="flex: 1; display: flex; flex-wrap: wrap; gap: 24px; padding: 24px; align-items: flex-start">
+    <section style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 16px">
+      <label class="campo">Buscar la venta<input type="search" value="2290" placeholder="Número de venta, nombre o celular del cliente"></label>
+      <div class="card" style="padding: 18px; display: flex; flex-direction: column; gap: 14px">
+        <div style="display: flex; flex-wrap: wrap; gap: 10px; justify-content: space-between; align-items: center">
+          <div><strong style="font-size: 16px">Venta N.º 2290</strong> <span class="muted" style="font-size: 14px">· 12 dic · Tienda · Carolina R.</span></div>
+          <div style="display: flex; gap: 8px"><span class="chip chip-ok">Pagada</span><span class="chip chip-info">Dentro del plazo · quedan [N] días</span></div>
+        </div>
+        <div style="overflow-x: auto">
+          <table class="t" style="min-width: 560px">
+            <thead><tr><th scope="col" style="width: 8%">Devolver</th><th scope="col" style="width: 40%">Producto</th><th scope="col" style="width: 14%" class="num">Vendidas</th><th scope="col" style="width: 14%" class="num">A devolver</th><th scope="col" style="width: 24%">¿Vuelve al inventario?</th></tr></thead>
+            <tbody>
+              <tr><td><input type="checkbox" checked aria-label="Devolver Buzo Flor"></td><td><strong>Buzo Flor</strong><br><span class="muted" style="font-size: 13px">Beige · M · pagado a $96.000</span></td><td class="num">1</td><td class="num"><strong>1</strong></td><td>Sí, está en buen estado</td></tr>
+              <tr><td><input type="checkbox" aria-label="Devolver Gorro negro"></td><td><strong>Gorro negro</strong><br><span class="muted" style="font-size: 13px">Única · pagado a $45.000</span></td><td class="num">1</td><td class="num muted">0</td><td class="muted">—</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <p class="muted" style="font-size: 13px">La venta original no se modifica: la devolución queda registrada aparte y enlazada a ella.</p>
+    </section>
+    <aside class="card" style="flex: 1 1 360px; max-width: 440px; padding: 20px; display: flex; flex-direction: column; gap: 16px">
+      <div class="seg" role="group" aria-label="Tipo"><button type="button" class="on">Devolución</button><button type="button">Cambio por otro</button></div>
+      <fieldset style="border: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px">
+        <legend style="font-size: 13px; font-weight: 600; color: var(--tinta-2); margin-bottom: 8px; padding: 0">¿Cómo se le devuelve?</legend>
+        <label class="opcion"><input type="radio" name="forma"><span><strong>Dinero</strong><br><span class="muted">En efectivo sale de tu turno de caja</span></span></label>
+        <label class="opcion on"><input type="radio" name="forma" checked><span><strong>Saldo a favor</strong><br><span class="muted">Se genera un vale con código para su próxima compra</span></span></label>
+      </fieldset>
+      <label class="campo">Motivo<input type="text" value="No le quedó la talla"></label>
+      <div style="display: flex; justify-content: space-between; font-size: 20px; font-weight: 700; padding-top: 12px; border-top: 1px solid var(--linea)"><span>Valor a devolver</span><span>$96.000</span></div>
+      <button type="button" class="btn btn-grande" style="width: 100%">Confirmar devolución</button>
+      <p class="muted" style="font-size: 12.5px; line-height: 1.45">Si eliges Cambio por otro, se abre una venta nueva con este valor a favor. Si la nueva cuesta más, se cobra la diferencia; si cuesta menos, no se devuelve.</p>
+    </aside>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>
