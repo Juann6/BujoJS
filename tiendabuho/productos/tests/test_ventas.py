@@ -417,7 +417,7 @@ class CancelacionTests(TestCase):
         self.assertEqual(venta.motivo_cancelacion, "Cliente se fue")
         self.assertEqual(venta.cancelada_por, usuario)
         self.assertEqual(stock(self.v), 10)
-        self.assertEqual(MovimientoInventario.objects.exclude(motivo="Stock inicial").count(), 0)
+        self.assertEqual(MovimientoInventario.objects.exclude(motivo="Inventario inicial").count(), 0)
 
     def test_cancelar_una_venta_pagada_devuelve_las_unidades_una_vez(self):
         venta = pagar(self.venta)

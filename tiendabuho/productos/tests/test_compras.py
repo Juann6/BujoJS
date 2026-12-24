@@ -66,12 +66,13 @@ class SkuYCodigoDeBarrasTests(TestCase):
         with self.assertRaises(ValidationError):
             v.full_clean()
 
-    def test_codigo_de_barras_opcional(self):
+    def test_codigo_de_barras_vacio_usa_el_sku(self):
+        """Etapa 7: sin código de barras, la variación usa su SKU (Code 128)."""
         v1, v2 = crear_variacion(), crear_variacion(talla="L")
         v1.codigo_barras = "   "
         v1.save()
-        self.assertIsNone(recargar(v1).codigo_barras)
-        self.assertIsNone(recargar(v2).codigo_barras)
+        self.assertEqual(recargar(v1).codigo_barras, recargar(v1).sku)
+        self.assertEqual(recargar(v2).codigo_barras, recargar(v2).sku)
 
     def test_codigo_de_barras_unico(self):
         v1, v2 = crear_variacion(), crear_variacion(talla="L")

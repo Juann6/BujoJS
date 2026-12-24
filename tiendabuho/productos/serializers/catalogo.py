@@ -7,6 +7,9 @@ variaciones de la página: deja calculadas las unidades apartadas y la unidad
 de redondeo de todas a la vez.
 """
 
+from decimal import Decimal
+
+from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
 from productos.models import (
@@ -289,3 +292,66 @@ class ProductoEscrituraSerializer(serializers.ModelSerializer):
         instance._usuario_cambio = self.context['request'].user  # Para el historial de precios
         return super().update(instance, validated_data)
 
+
+
+# ---------- Inventario más rápido (etapa 7) ----------
+
+class StockCombinacionSerializer(serializers.Serializer):
+    color = serializers.PrimaryKeyRelatedField(queryset=Color.objects.all())
+    talla = serializers.PrimaryKeyRelatedField(queryset=Talla.objects.all())
+    stock = serializers.IntegerField(min_value=0)
+
+
+@extend_schema_field({
+    'oneOf': [
+        {'type': 'integer', 'minimum': 0},
+        {'type': 'array', 'items': {'type': 'object', 'required': ['color', 'talla', 'stock'], 'properties': {
+            'color': {'type': 'integer'}, 'talla': {'type': 'integer'}, 'stock': {'type': 'integer', 'minimum': 0}}}},
+    ],
+})
+class StockInicialField(serializers.Field):
+    """Un número para todas las combinaciones o una lista [{color, talla, stock}]."""
+
+    def to_internal_value(self, datos):
+        if isinstance(datos, list):
+            lista = StockCombinacionSerializer(data=datos, many=True)
+            lista.is_valid(raise_exception=True)
+            return {(d['color'].pk, d['talla'].pk): d['stock'] for d in lista.validated_data}
+        numero = serializers.IntegerField(min_value=0).run_validation(datos)
+        return numero
+
+    def to_representation(self, valor):
+        return valor
+
+
+class GenerarVariacionesSerializer(serializers.Serializer):
+    colores = serializers.PrimaryKeyRelatedField(queryset=Color.objects.all(), many=True, allow_empty=False)
+    tallas = serializers.PrimaryKeyRelatedField(queryset=Talla.objects.all(), many=True, allow_empty=False)
+    costo = serializers.DecimalField(max_digits=12, decimal_places=2, min_value=0,
+                                     help_text="Precio de compra por unidad, SIN IVA")
+    costo_fijo_unitario = serializers.DecimalField(max_digits=12, decimal_places=2, min_value=0, required=False)
+    porcentaje_ganancia = serializers.DecimalField(
+        max_digits=5, decimal_places=2, min_value=0, max_value=Decimal('99.99'), required=False,
+        help_text="Si no llega, usa el margen por defecto de la configuración",
+    )
+    stock_inicial = StockInicialField(
+        required=False, help_text="Un número para todas las combinaciones, o [{color, talla, stock}]",
+    )
+
+    def validate(self, datos):
+        if len(datos['colores']) * len(datos['tallas']) > 200:
+            raise serializers.ValidationError("Se pueden generar máximo 200 combinaciones a la vez.")
+        stock = datos.get('stock_inicial')
+        if isinstance(stock, dict):
+            validas = {(c.pk, t.pk) for c in datos['colores'] for t in datos['tallas']}
+            sobrantes = set(stock) - validas
+            if sobrantes:
+                raise serializers.ValidationError(
+                    {'stock_inicial': "Hay combinaciones de color y talla que no están en las listas."})
+        return datos
+
+
+class EtiquetaSerializer(serializers.Serializer):
+    variacion = serializers.PrimaryKeyRelatedField(
+        queryset=Variacion.objects.select_related('producto', 'color', 'talla', 'descuento_aplicado'))
+    copias = serializers.IntegerField(min_value=1, max_value=500, default=1)

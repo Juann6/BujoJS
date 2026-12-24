@@ -1,6 +1,7 @@
 import uuid
 from django.core.exceptions import ValidationError
 from django.db import models, transaction
+from django.db.models import Q
 from django.core.validators import MinValueValidator, MaxValueValidator, RegexValidator
 from decimal import Decimal, ROUND_HALF_UP
 from .producto import Producto
@@ -10,6 +11,7 @@ from .descuento import Descuento
 from .configuracion import margen_por_defecto, iva_por_defecto, unidad_redondeo_actual
 
 PREFIJO_SKU = "BUHO-"
+MOTIVO_INVENTARIO_INICIAL = "Inventario inicial"
 DOS_DECIMALES = Decimal('0.01')
 
 # Color y talla de los productos que no tienen opciones (velas, aretes...)
@@ -53,7 +55,11 @@ class Variacion(models.Model):
         unique=True,
         null=True,
         blank=True,
-        help_text="Opcional. Si se llena, no puede repetirse.",
+        validators=[RegexValidator(
+            r'^[\x21-\x7E]+$', "El código de barras solo puede tener letras, números y signos, sin espacios ni tildes.",
+        )],
+        help_text="Déjalo vacío para usar el SKU (Code 128). Si el producto trae el código del proveedor, "
+                  "escríbelo aquí. No puede repetirse ni ser el SKU de otra variación.",
     )
 
     # ========== CAMPOS DE ENTRADA (EDITABLES) ==========
@@ -438,13 +444,19 @@ class Variacion(models.Model):
                 generar_sku = not self.sku
                 if generar_sku:
                     self.sku = f"TMP-{uuid.uuid4().hex[:20].upper()}"
+                self._validar_identificacion_cruzada()
                 super().save(*args, **kwargs)
                 if generar_sku:
                     self._asignar_sku_automatico()
+                elif self.codigo_barras is None:
+                    self._asignar_codigo_barras()
                 self._registrar_stock_inicial()
             else:
                 if not self.sku:
                     self.sku = self._sku_libre()
+                if self.codigo_barras is None:
+                    self.codigo_barras = self._codigo_barras_libre()
+                self._validar_identificacion_cruzada()
                 self._guardar_sin_tocar_stock(*args, **kwargs)
                 self._registrar_cambio_precio(anterior)
         self._stock_cargado = self.stock
@@ -458,12 +470,37 @@ class Variacion(models.Model):
     def clean(self):
         super().clean()
         self._normalizar_identificacion()
+        self._validar_identificacion_cruzada()
+
+    def _validar_identificacion_cruzada(self):
+        """
+        El lector busca por código de barras o por SKU: un código no puede ser el SKU de otra
+        variación (ni un SKU el código de otra), o un escaneo encontraría dos productos.
+        """
+        otras = Variacion.objects.exclude(pk=self.pk) if self.pk else Variacion.objects.all()
+        if self.codigo_barras and otras.filter(sku__iexact=self.codigo_barras).exists():
+            raise ValidationError({'codigo_barras': "Ese código de barras es el SKU de otra variación."})
+        if self.sku and not self.sku.startswith('TMP-') and otras.filter(codigo_barras__iexact=self.sku).exists():
+            raise ValidationError({'sku': "Ese SKU es el código de barras de otra variación."})
+
+    def _codigo_barras_libre(self):
+        """Código automático: el mismo SKU (se imprime en Code 128). Si alguien ya lo usa, queda vacío."""
+        otras = Variacion.objects.exclude(pk=self.pk)
+        if otras.filter(codigo_barras__iexact=self.sku).exists():
+            return None
+        return self.sku
+
+    def _asignar_codigo_barras(self):
+        self.codigo_barras = self._codigo_barras_libre()
+        if self.codigo_barras:
+            Variacion.objects.filter(pk=self.pk).update(codigo_barras=self.codigo_barras)
 
     def _sku_libre(self):
         """SKU automático de esta variación; si alguien ya lo usa, agrega -2, -3..."""
         base = sku_automatico(self.pk)
         sku, n = base, 1
-        while Variacion.objects.filter(sku=sku).exclude(pk=self.pk).exists():
+        otras = Variacion.objects.exclude(pk=self.pk)
+        while otras.filter(Q(sku=sku) | Q(codigo_barras__iexact=sku)).exists():
             n += 1
             sku = f"{base}-{n}"
         return sku
@@ -471,6 +508,8 @@ class Variacion(models.Model):
     def _asignar_sku_automatico(self):
         self.sku = self._sku_libre()
         Variacion.objects.filter(pk=self.pk).update(sku=self.sku)
+        if self.codigo_barras is None:
+            self._asignar_codigo_barras()
 
     # ========== STOCK ==========
     #
@@ -515,7 +554,7 @@ class Variacion(models.Model):
                 cantidad=self.stock,
                 stock_anterior=0,
                 stock_nuevo=self.stock,
-                motivo="Stock inicial",
+                motivo=MOTIVO_INVENTARIO_INICIAL,
                 usuario=getattr(self, '_usuario_cambio', None),
             )
 

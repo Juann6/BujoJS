@@ -1,7 +1,9 @@
 """Inventario, compras, devoluciones y caja."""
-from django.db.models import Prefetch
-from drf_spectacular.utils import extend_schema
-from rest_framework import mixins, status, viewsets
+from django.db import transaction
+from django.db.models import F, Prefetch, Sum
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import OpenApiResponse, extend_schema
+from rest_framework import mixins, serializers, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import NotFound
 from rest_framework.response import Response
@@ -12,7 +14,7 @@ from productos.models import (
 )
 from productos.serializers.operacion import (
     AbrirTurnoSerializer, CategoriaGastoSerializer, CerrarTurnoSerializer, CompraSerializer,
-    DevolucionSerializer, GastoSerializer, MovimientoCajaSerializer, MovimientoInventarioSerializer,
+    DetalleCompraSerializer, DevolucionSerializer, EscanearCompraSerializer, GastoSerializer, MovimientoCajaSerializer, MovimientoInventarioSerializer,
     MovimientoManualSerializer, PagarCompraSerializer, ProveedorSerializer, RecibirCompraSerializer,
     TurnoCajaSerializer,
 )
@@ -20,6 +22,14 @@ from productos.serializers.ventas import MotivoSerializer
 
 from ..filtros import CompraFiltro, DevolucionFiltro, GastoFiltro, MovimientoFiltro, TurnoFiltro
 from ..permisos import EsAdministrador, EsPersonal, es_administrador
+from .catalogo import buscar_por_codigo, codigo_no_encontrado, respuesta_pdf
+
+
+def ultimo_costo_compra(variacion):
+    """Costo de la última compra recibida de la variación; si nunca se compró, su precio de compra."""
+    costo = (DetalleCompra.objects.filter(variacion=variacion, compra__estado=Compra.Estado.RECIBIDA)
+             .order_by('-compra__fecha_recepcion', '-id').values_list('costo_unitario', flat=True).first())
+    return costo if costo is not None else variacion.precio_compra
 
 
 @extend_schema(tags=['Inventario'])
@@ -108,6 +118,55 @@ class CompraViewSet(viewsets.ModelViewSet):
         datos.is_valid(raise_exception=True)
         compra.anular(datos.validated_data['motivo'], request.user)
         return self._responder(compra)
+
+    @extend_schema(request=EscanearCompraSerializer, summary="Agregar un producto a la compra con el lector",
+                   responses={200: OpenApiTypes.OBJECT, 404: OpenApiResponse(description="codigo_no_encontrado")})
+    @action(detail=True, methods=['post'])
+    def escanear(self, request, pk=None):
+        """
+        Solo en borrador. Si la variación ya está en la compra suma la cantidad; si no, agrega la
+        línea con el costo de su última compra recibida. Un código desconocido no cambia nada.
+        """
+        compra = self.get_object()
+        datos = EscanearCompraSerializer(data=request.data)
+        datos.is_valid(raise_exception=True)
+        codigo, cantidad = datos.validated_data['codigo'], datos.validated_data['cantidad']
+        if compra.estado != Compra.Estado.BORRADOR:
+            raise serializers.ValidationError("Solo se escanea en compras en borrador.")
+        variacion = buscar_por_codigo(codigo)
+        if variacion is None:
+            return codigo_no_encontrado(codigo)
+        with transaction.atomic():
+            compra = Compra.objects.select_for_update().get(pk=compra.pk)
+            if compra.estado != Compra.Estado.BORRADOR:
+                raise serializers.ValidationError("Solo se escanea en compras en borrador.")
+            linea = DetalleCompra.objects.filter(compra=compra, variacion=variacion).first()
+            if linea is None:
+                linea = DetalleCompra(compra=compra, variacion=variacion, cantidad=cantidad,
+                                      costo_unitario=ultimo_costo_compra(variacion))
+            else:
+                linea.cantidad = F('cantidad') + cantidad
+            linea.save()
+            linea.refresh_from_db()
+        unidades = compra.detalles.aggregate(u=Sum('cantidad'))['u'] or 0
+        compra.refresh_from_db(fields=['total'])
+        return Response({
+            'linea': DetalleCompraSerializer(linea).data,
+            'producto': variacion.producto.nombre, 'color': variacion.color.nombre, 'talla': variacion.talla.nombre,
+            'unidades_totales': unidades, 'lineas': compra.detalles.count(), 'total': f"{compra.total:.2f}",
+        })
+
+    @extend_schema(summary="PDF con una etiqueta por cada unidad de la compra recibida", request=None,
+                   responses={(200, 'application/pdf'): OpenApiTypes.BINARY})
+    @action(detail=True, methods=['get'])
+    def etiquetas(self, request, pk=None):
+        compra = self.get_object()
+        if compra.estado != Compra.Estado.RECIBIDA:
+            raise serializers.ValidationError("Las etiquetas de una compra se imprimen cuando ya está recibida.")
+        detalles = (compra.detalles.select_related('variacion__producto', 'variacion__color', 'variacion__talla',
+                                                   'variacion__descuento_aplicado').order_by('id'))
+        variaciones = [d.variacion for d in detalles for _ in range(d.cantidad)]
+        return respuesta_pdf(variaciones, f"etiquetas-compra-{compra.pk}.pdf")
 
 
 @extend_schema(tags=['Devoluciones'])

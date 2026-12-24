@@ -19,7 +19,7 @@ class MovimientosTests(TestCase):
     def test_el_stock_inicial_queda_como_entrada(self):
         mov = MovimientoInventario.objects.get(variacion=self.v)
         self.assertEqual((mov.tipo, mov.cantidad, mov.stock_anterior, mov.stock_nuevo), (Tipo.ENTRADA, 10, 0, 10))
-        self.assertEqual(mov.motivo, "Stock inicial")
+        self.assertEqual(mov.motivo, "Inventario inicial")
 
     def test_una_variacion_sin_stock_no_crea_movimiento(self):
         v = crear_variacion(talla="L", stock=0)

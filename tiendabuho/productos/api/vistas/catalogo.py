@@ -1,20 +1,56 @@
 """Catálogo: lectura pública, cambios solo del administrador."""
-from django.db.models import Min, Prefetch
-from drf_spectacular.utils import extend_schema, extend_schema_view
-from rest_framework import viewsets
+from django.db import transaction
+from django.db.models import Min, Prefetch, Q
+from django.http import HttpResponse
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import OpenApiParameter, OpenApiResponse, extend_schema, extend_schema_view
+from rest_framework import serializers, status, viewsets
+from rest_framework.decorators import action
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
+from rest_framework.response import Response
 
+from productos.etiquetas import MAX_ETIQUETAS, ErrorEtiquetas, generar_pdf
 from productos.models import Categoria, Color, Descuento, ImagenProducto, Producto, Talla, Variacion
+from productos.models.configuracion import margen_por_defecto
 from productos.serializers.catalogo import (
-    CategoriaSerializer, ColorSerializer, DescuentoSerializer, ImagenAdminSerializer,
-    ProductoDetalleSerializer, ProductoEscrituraSerializer, ProductoListaSerializer,
-    TallaSerializer, VariacionAdminSerializer, VariacionPersonalSerializer, preparar_variaciones,
+    CategoriaSerializer, ColorSerializer, DescuentoSerializer, EtiquetaSerializer,
+    GenerarVariacionesSerializer, ImagenAdminSerializer, ProductoDetalleSerializer,
+    ProductoEscrituraSerializer, ProductoListaSerializer, TallaSerializer, VariacionAdminSerializer,
+    VariacionPersonalSerializer, preparar_variaciones,
 )
 
 from ..filtros import ProductoFiltro, VariacionFiltro
 from ..permisos import (
-    EsAdministrador, LecturaPersonalEscrituraAdmin, LecturaPublicaEscrituraAdmin, es_administrador,
+    EsAdministrador, EsPersonal, LecturaPersonalEscrituraAdmin, LecturaPublicaEscrituraAdmin, es_administrador,
 )
+
+
+def respuesta_pdf(variaciones, nombre):
+    """PDF de etiquetas; si no se puede armar (tamaño, cantidad), responde 400."""
+    try:
+        contenido = generar_pdf(variaciones)
+    except ErrorEtiquetas as e:
+        raise serializers.ValidationError(str(e))
+    respuesta = HttpResponse(contenido, content_type='application/pdf')
+    respuesta['Content-Disposition'] = f'inline; filename="{nombre}"'
+    return respuesta
+
+
+def codigo_no_encontrado(codigo):
+    return Response({'detail': f"No hay ningún producto con el código «{codigo}».",
+                     'codigo': 'codigo_no_encontrado', 'codigo_leido': codigo}, status=status.HTTP_404_NOT_FOUND)
+
+
+def buscar_por_codigo(codigo, queryset=None):
+    """Coincidencia exacta con el código de barras o el SKU, sin distinguir mayúsculas."""
+    codigo = (codigo or '').strip()
+    if not codigo:
+        return None
+    qs = queryset if queryset is not None else Variacion.objects.all()
+    return qs.filter(Q(codigo_barras__iexact=codigo) | Q(sku__iexact=codigo)).first()
+
+
+GENERAR_SIMULAR = OpenApiParameter('simular', bool, description="true = solo vista previa, no guarda nada")
 
 
 class PrepararVariacionesMixin:
@@ -98,6 +134,67 @@ class ProductoViewSet(PrepararVariacionesMixin, viewsets.ModelViewSet):
     def variaciones_de(self, objetos):
         return [v for p in objetos for v in p.variaciones.all()]
 
+    @extend_schema(request=GenerarVariacionesSerializer, responses=OpenApiTypes.OBJECT, parameters=[GENERAR_SIMULAR],
+                   summary="Crear variaciones en bloque (todas las combinaciones color × talla)")
+    @action(detail=True, methods=['post'], url_path='variaciones/generar', permission_classes=[EsAdministrador])
+    def generar_variaciones(self, request, pk=None):
+        """
+        Crea las combinaciones color × talla que no existan y omite las que ya existen. El IVA lo
+        decide el producto; el SKU y el código de barras se asignan solos. Todo o nada.
+        Con ?simular=true devuelve lo que se crearía, sin guardar.
+        """
+        producto = self.get_object()
+        datos = GenerarVariacionesSerializer(data=request.data)
+        datos.is_valid(raise_exception=True)
+        d = datos.validated_data
+        simular = str(request.query_params.get('simular', '')).lower() in ('1', 'true', 'si', 'sí')
+        stock = d.get('stock_inicial', 0)
+        margen = d.get('porcentaje_ganancia')
+        if margen is None:
+            margen = margen_por_defecto()
+
+        with transaction.atomic():
+            # Bloquea el producto: dos peticiones iguales a la vez no crean combinaciones dobles
+            Producto.objects.select_for_update().get(pk=producto.pk)
+            existentes = {
+                (c, t): sku for c, t, sku in producto.variaciones.values_list('color_id', 'talla_id', 'sku')
+            }
+            crear, omitidas = [], []
+            for color in dict.fromkeys(d['colores']):
+                for talla in dict.fromkeys(d['tallas']):
+                    clave = (color.pk, talla.pk)
+                    fila = {'color': color.pk, 'color_nombre': color.nombre,
+                            'talla': talla.pk, 'talla_nombre': talla.nombre}
+                    if clave in existentes:
+                        omitidas.append({**fila, 'sku': existentes[clave]})
+                    else:
+                        crear.append({**fila, 'stock': stock.get(clave, 0) if isinstance(stock, dict) else stock})
+            if simular:
+                return Response({'simulado': True, 'crear': crear, 'omitidas': omitidas})
+
+            creadas = []
+            colores = {c.pk: c for c in d['colores']}
+            tallas = {t.pk: t for t in d['tallas']}
+            for fila in crear:
+                v = Variacion(
+                    producto=producto, color=colores[fila['color']], talla=tallas[fila['talla']],
+                    stock=fila['stock'], precio_compra=d['costo'],
+                    costo_fijo_unitario=d.get('costo_fijo_unitario') or 0, porcentaje_ganancia=margen,
+                )
+                v._usuario_cambio = request.user
+                v.full_clean(exclude=['sku'])
+                v.save()
+                creadas.append(v.pk)
+
+        variaciones = list(Variacion.objects.select_related('producto', 'color', 'talla', 'descuento_aplicado')
+                           .filter(pk__in=creadas).order_by('id'))
+        preparar_variaciones(variaciones)
+        return Response({
+            'simulado': False,
+            'creadas': VariacionAdminSerializer(variaciones, many=True, context=self.get_serializer_context()).data,
+            'omitidas': omitidas,
+        }, status=status.HTTP_201_CREATED if creadas else status.HTTP_200_OK)
+
 
 @extend_schema(tags=['Catálogo'])
 class VariacionViewSet(PrepararVariacionesMixin, viewsets.ModelViewSet):
@@ -118,6 +215,30 @@ class VariacionViewSet(PrepararVariacionesMixin, viewsets.ModelViewSet):
         if es_administrador(self.request.user):
             return VariacionAdminSerializer
         return VariacionPersonalSerializer
+
+    @extend_schema(summary="Buscar una variación por código de barras o SKU (lector)",
+                   responses={200: VariacionAdminSerializer, 404: OpenApiResponse(description="codigo_no_encontrado")})
+    @action(detail=False, methods=['get'], url_path=r'por-codigo/(?P<codigo>.+)', permission_classes=[EsPersonal])
+    def por_codigo(self, request, codigo=None):
+        variacion = buscar_por_codigo(codigo, self.get_queryset())
+        if variacion is None:
+            return codigo_no_encontrado(codigo)
+        preparar_variaciones([variacion])
+        return Response(self.get_serializer(variacion).data)
+
+    @extend_schema(request=EtiquetaSerializer(many=True), summary="PDF de etiquetas con código de barras",
+                   responses={(200, 'application/pdf'): OpenApiTypes.BINARY})
+    @action(detail=False, methods=['post'], permission_classes=[EsPersonal])
+    def etiquetas(self, request):
+        """Recibe [{variacion, copias}] y devuelve un PDF listo para imprimir."""
+        datos = EtiquetaSerializer(data=request.data, many=True)
+        datos.is_valid(raise_exception=True)
+        if not datos.validated_data:
+            raise serializers.ValidationError("Envía al menos una variación.")
+        if sum(e['copias'] for e in datos.validated_data) > MAX_ETIQUETAS:
+            raise serializers.ValidationError(f"Se pueden imprimir máximo {MAX_ETIQUETAS} etiquetas a la vez.")
+        variaciones = [e['variacion'] for e in datos.validated_data for _ in range(e['copias'])]
+        return respuesta_pdf(variaciones, "etiquetas.pdf")
 
 
 @extend_schema(tags=['Catálogo'])

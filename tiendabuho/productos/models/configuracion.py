@@ -104,6 +104,23 @@ class ConfiguracionSistema(models.Model):
         default=10,
         help_text="Alerta cuando stock es menor a"
     )
+
+    # Etiquetas con código de barras
+    class FormatoEtiqueta(models.TextChoices):
+        ROLLO = 'ROLLO', 'Rollo (impresora térmica, una etiqueta por página)'
+        HOJA = 'HOJA', 'Hoja carta (etiquetas adhesivas en cuadrícula)'
+
+    etiqueta_formato = models.CharField(
+        "formato de etiqueta", max_length=5, choices=FormatoEtiqueta.choices, default=FormatoEtiqueta.ROLLO,
+    )
+    etiqueta_ancho_mm = models.DecimalField(
+        "ancho de etiqueta (mm)", max_digits=5, decimal_places=1, default=Decimal('50.0'),
+        validators=[MinValueValidator(Decimal('25.0')), MaxValueValidator(Decimal('200.0'))],
+    )
+    etiqueta_alto_mm = models.DecimalField(
+        "alto de etiqueta (mm)", max_digits=5, decimal_places=1, default=Decimal('25.0'),
+        validators=[MinValueValidator(Decimal('15.0')), MaxValueValidator(Decimal('200.0'))],
+    )
     
     # Último cambio
     fecha_actualizacion = models.DateTimeField(auto_now=True)

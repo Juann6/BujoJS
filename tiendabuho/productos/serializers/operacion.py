@@ -73,6 +73,11 @@ class DetalleCompraSerializer(serializers.ModelSerializer):
         read_only_fields = ['id']
 
 
+class EscanearCompraSerializer(serializers.Serializer):
+    codigo = serializers.CharField(max_length=64, help_text="Código de barras o SKU leído")
+    cantidad = serializers.IntegerField(min_value=1, max_value=10000, default=1)
+
+
 class CompraSerializer(ValidarModeloMixin, serializers.ModelSerializer):
     """
     Los productos (`detalles`) se envían completos al crear o al editar un
