@@ -4,6 +4,7 @@ import { Link, NavLink, Outlet } from 'react-router'
 
 import { useSesion } from '../../sesion/contexto'
 import { inicioPorRol, nombreVisible } from '../../sesion/roles'
+import { useCarrito } from '../../tienda/carrito'
 import { enlace, PANTALLAS_TIENDA } from '../pantallas'
 import estilos from './EstructuraTienda.module.css'
 
@@ -19,6 +20,15 @@ const MENU = PANTALLAS_TIENDA.filter((p) => p.menu)
 /** Tienda en línea: celular primero, con barra inferior; en pantallas anchas el menú va arriba. */
 export function EstructuraTienda() {
   const { usuario, estado } = useSesion()
+  const { unidades } = useCarrito()
+  const contador = (codigo: string) =>
+    codigo === 'T4' && unidades > 0 ? (
+      <span className={estilos.contador}>
+        <span className="solo-lectores">: </span>
+        {unidades > 99 ? '99+' : unidades}
+        <span className="solo-lectores"> {unidades === 1 ? 'producto' : 'productos'}</span>
+      </span>
+    ) : null
   const inicioPersonal = usuario && usuario.rol !== 'CLIENTE' ? inicioPorRol(usuario.rol) : null
   return (
     <div className={estilos.tienda}>
@@ -38,6 +48,7 @@ export function EstructuraTienda() {
               className={estilos.enlace}
             >
               {p.menu}
+              {contador(p.codigo)}
             </NavLink>
           ))}
         </nav>
@@ -63,6 +74,10 @@ export function EstructuraTienda() {
       <main id="contenido" className={estilos.contenido} tabIndex={-1}>
         <Outlet />
       </main>
+      <footer className={estilos.pie}>
+        <Link to="/seguimiento">Seguir mi pedido</Link>
+        <span className="muted">Tienda Búho</span>
+      </footer>
       <nav aria-label="Tienda (barra inferior)" className={estilos.barraInferior}>
         {MENU.map((p) => {
           const Icono = ICONOS[p.codigo] ?? Home
@@ -73,7 +88,10 @@ export function EstructuraTienda() {
               end={p.ruta === ''}
               className={estilos.pestana}
             >
-              <Icono size={22} aria-hidden />
+              <span className={estilos.icono}>
+                <Icono size={22} aria-hidden />
+                {contador(p.codigo)}
+              </span>
               <span>{p.menu}</span>
             </NavLink>
           )

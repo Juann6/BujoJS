@@ -31,7 +31,7 @@ describe('estructuras de las tres aplicaciones', () => {
 
   it('las direcciones que usa la API existen en el front', async () => {
     abrirApp('/pedido/BUHO-7MW5A99W')
-    expect(await screen.findByRole('heading', { name: 'Pedido' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Pedido BUHO-7MW5A99W' })).toBeInTheDocument()
   })
 
   it('una dirección desconocida muestra «No encontramos esta página»', async () => {

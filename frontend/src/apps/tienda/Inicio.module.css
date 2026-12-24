@@ -1,0 +1,92 @@
+.buscador {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-left: 14px;
+  background: var(--superficie);
+  border: 1px solid var(--linea);
+  border-radius: var(--radio);
+}
+
+.buscador input {
+  flex: 1;
+  min-width: 0;
+  min-height: var(--tactil);
+  border: 0;
+  background: none;
+  font-size: 16px;
+}
+
+.buscador input:focus-visible {
+  box-shadow: none;
+}
+
+.buscador:focus-within {
+  box-shadow: var(--foco);
+}
+
+.buscador button {
+  width: var(--tactil);
+  height: var(--tactil);
+  display: grid;
+  place-items: center;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.portada {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 24px 20px;
+  border-radius: var(--radio-tarjeta);
+  background: var(--marca);
+  color: var(--marca-texto);
+}
+
+.portada h2 {
+  font-size: 22px;
+  line-height: 1.25;
+}
+
+.antetitulo {
+  font-size: 13px;
+  font-weight: 600;
+  opacity: 0.8;
+}
+
+.enlace-portada {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tactil);
+  color: inherit;
+  font-weight: 600;
+}
+
+.subtitulo {
+  font-size: 19px;
+}
+
+.categorias {
+  list-style: none;
+  margin: 0;
+  padding: 0 0 2px;
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+}
+
+.categorias a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tactil);
+  padding: 0 16px;
+  border-radius: 999px;
+  border: 1px solid var(--linea);
+  background: var(--superficie);
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+}

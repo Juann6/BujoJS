@@ -5,8 +5,13 @@ cambia la API: cada punto se resuelve en `tiendabuho/` en su propia etapa.
 
 ## Abiertos
 
-Ninguno por ahora. La fase 0 comparó `docs/front/PLAN_FRONT.md` con
-`tiendabuho/esquema.yml` y todas las rutas y campos que el plan necesita existen.
+1. **El esquema de `POST pedidos/` declara la respuesta equivocada.** Dice
+   `PedidoEnLinea` (solo los datos enviados), pero la API devuelve la `Venta`
+   completa (`id`, `codigo`, `reserva_vence_en`, `pagos`…), porque
+   `PedidoEnLineaSerializer.to_representation` usa `VentaSerializer`. El front
+   la trata como `Venta` (`src/apps/tienda/DatosEnvio.tsx`). Arreglo sugerido en
+   la API: `@extend_schema(responses={201: VentaSerializer})` en
+   `PedidoViewSet.create`, y luego `npm run api:tipos`.
 
 ## Notas para las próximas fases (no son cambios de la API)
 

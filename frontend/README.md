@@ -45,6 +45,7 @@ front compile sin el servidor encendido.
 ## Estructura
 
 - `src/api/`: cliente tipado (`openapi-fetch`), tokens y errores.
+- `src/tienda/`: carrito en el navegador, pedidos guardados, filtros y consultas de la tienda.
 - `src/sesion/`: sesión (ingresar, salir, sesión vencida), guardas por rol y contraseña temporal.
 - `src/componentes/`: botones, campos, tablas, estados, diálogos.
 - `src/apps/`: la estructura y las pantallas de tienda, caja y administración.

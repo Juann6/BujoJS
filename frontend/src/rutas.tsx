@@ -4,12 +4,21 @@ import type { RouteObject } from 'react-router'
 import { EstructuraAdmin } from './apps/admin/EstructuraAdmin'
 import { EstructuraCaja } from './apps/caja/EstructuraCaja'
 import { PANTALLAS_ADMIN, PANTALLAS_CAJA, PANTALLAS_TIENDA, type Pantalla } from './apps/pantallas'
+import { Carrito } from './apps/tienda/Carrito'
+import { Catalogo } from './apps/tienda/Catalogo'
 import { CambiarClave } from './apps/tienda/cuenta/CambiarClave'
 import { CrearCuenta } from './apps/tienda/cuenta/CrearCuenta'
 import { Ingresar } from './apps/tienda/cuenta/Ingresar'
 import { MiCuenta } from './apps/tienda/cuenta/MiCuenta'
 import { RecuperarClave } from './apps/tienda/cuenta/RecuperarClave'
+import { DatosEnvio } from './apps/tienda/DatosEnvio'
 import { EstructuraTienda } from './apps/tienda/EstructuraTienda'
+import { Inicio } from './apps/tienda/Inicio'
+import { Pago } from './apps/tienda/Pago'
+import { PagoSimulado } from './apps/tienda/PagoSimulado'
+import { PedidoConfirmado } from './apps/tienda/PedidoConfirmado'
+import { Producto } from './apps/tienda/Producto'
+import { Seguimiento } from './apps/tienda/Seguimiento'
 import { ErrorRuta, NoEncontrada } from './componentes/ErrorRuta'
 import { PantallaPendiente } from './componentes/PantallaPendiente'
 import { RequiereSesion } from './sesion/Guardas'
@@ -20,6 +29,15 @@ import { ROLES_ADMIN, ROLES_CAJA } from './sesion/roles'
 type Hechas = Record<string, ReactElement>
 
 const TIENDA: Hechas = {
+  '': <Inicio />,
+  catalogo: <Catalogo />,
+  'producto/:id': <Producto />,
+  carrito: <Carrito />,
+  'compra/datos': <DatosEnvio />,
+  'compra/pago': <Pago />,
+  'pedido/:codigo': <PedidoConfirmado />,
+  seguimiento: <Seguimiento />,
+  'pago-simulado': <PagoSimulado />,
   ingresar: <Ingresar />,
   'crear-cuenta': <CrearCuenta />,
   'recuperar-clave': <RecuperarClave />,
