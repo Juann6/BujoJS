@@ -13,8 +13,12 @@ from .pagos import Pago
 from .compras import Proveedor, Compra, DetalleCompra
 from .devoluciones import SaldoAFavor, Devolucion, LineaDevolucion
 from .caja import TurnoCaja, MovimientoCaja
+from .gastos import CategoriaGasto, Gasto, MEDIOS_PAGO_EGRESO
 
 __all__ = [
+    'CategoriaGasto',
+    'Gasto',
+    'MEDIOS_PAGO_EGRESO',
     'Categoria',
     'Descuento',
     'Producto',

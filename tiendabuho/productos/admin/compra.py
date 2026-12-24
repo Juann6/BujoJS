@@ -1,10 +1,12 @@
 """Compras a proveedores (solo administradores)."""
+from functools import partial
+
 from django import forms
 from django.contrib import admin
 from django.core.exceptions import ValidationError
 from django.utils.html import format_html
 
-from ..models import Compra, DetalleCompra
+from ..models import MEDIOS_PAGO_EGRESO, Compra, DetalleCompra
 from .base import AccionesSegurasMixin, SoloAdministradoresMixin
 
 
@@ -39,6 +41,18 @@ class CompraAdminForm(forms.ModelForm):
         required=False, label="Recibir la mercancía al guardar",
         help_text="Suma las unidades al stock y recalcula el costo promedio. Después ya no se edita.",
     )
+    pagada_al_recibir = forms.BooleanField(
+        required=False, initial=True, label="Pagada al recibir",
+        help_text="Desmárcala si se paga después: la compra queda como cuenta por pagar.",
+    )
+    registrar_pago = forms.BooleanField(required=False, label="Registrar el pago de esta compra")
+    fecha_del_pago = forms.DateField(
+        required=False, label="Fecha del pago", help_text="Vacía = hoy. No puede ser futura.",
+        widget=forms.DateInput(attrs={'type': 'date'}),
+    )
+    medio_del_pago = forms.ChoiceField(
+        required=False, label="Medio de pago", choices=[('', '---------')] + list(MEDIOS_PAGO_EGRESO),
+    )
     anular_compra = forms.BooleanField(required=False, label="Anular esta compra")
     motivo_de_anulacion = forms.CharField(
         required=False, label="Motivo de la anulación", widget=forms.Textarea(attrs={'rows': 2}),
@@ -52,6 +66,9 @@ class CompraAdminForm(forms.ModelForm):
         datos = super().clean()
         if datos.get('recibir_compra') and datos.get('anular_compra'):
             raise ValidationError("Elige recibir o anular, no las dos.")
+        paga = (datos.get('recibir_compra') and datos.get('pagada_al_recibir')) or datos.get('registrar_pago')
+        if paga and not datos.get('medio_del_pago'):
+            self.add_error('medio_del_pago', "Indica con qué medio se pagó.")
         if datos.get('anular_compra'):
             if self.instance.pk is None:
                 self.add_error('anular_compra', "Una compra nueva no se anula; simplemente no la guardes.")
@@ -64,13 +81,15 @@ class CompraAdminForm(forms.ModelForm):
 class CompraAdmin(SoloAdministradoresMixin, AccionesSegurasMixin, admin.ModelAdmin):
     form = CompraAdminForm
     inlines = [DetalleCompraInline]
-    list_display = ('numero', 'proveedor', 'numero_factura', 'fecha_compra', 'estado_display', 'total_display')
-    list_filter = ('estado', 'proveedor', 'fecha_compra')
+    list_display = ('numero', 'proveedor', 'numero_factura', 'fecha_compra', 'estado_display', 'total_display',
+                    'pago_display')
+    list_filter = ('estado', 'proveedor', 'fecha_compra', 'medio_pago')
     search_fields = ('proveedor__nombre', 'numero_factura')
     list_select_related = ('proveedor',)
     actions = ['recibir_compras']
     readonly_fields = (
         'estado_display', 'total_display', 'creada_por', 'fecha_recepcion', 'recibida_por',
+        'fecha_pago', 'medio_pago', 'pagada_por', 'pago_display',
         'motivo_anulacion', 'fecha_anulacion', 'anulada_por', 'fecha_creacion', 'fecha_actualizacion',
     )
 
@@ -78,16 +97,23 @@ class CompraAdmin(SoloAdministradoresMixin, AccionesSegurasMixin, admin.ModelAdm
 
     def get_fieldsets(self, request, obj=None):
         fieldsets = [
-            ('🧾 Compra', {'fields': ('proveedor', 'numero_factura', 'fecha_compra', 'estado_display', 'total_display')}),
+            ('🧾 Compra', {'fields': ('proveedor', 'numero_factura', 'fecha_compra', 'fecha_limite_pago',
+                                     'estado_display', 'total_display')}),
             ('📝 Notas', {'fields': ('notas',), 'classes': ('collapse',)}),
         ]
         if obj is None or obj.es_editable:
             fieldsets.append(('📦 Recibir', {
-                'fields': ('recibir_compra',),
+                'fields': ('recibir_compra', 'pagada_al_recibir', 'fecha_del_pago', 'medio_del_pago'),
                 'description': "Los costos se escriben SIN IVA.",
             }))
         if obj is not None and obj.estado == Compra.Estado.RECIBIDA:
             fieldsets.append(('📦 Recepción', {'fields': ('fecha_recepcion', 'recibida_por')}))
+            if obj.por_pagar:
+                fieldsets.append(('💸 Registrar pago', {
+                    'fields': ('pago_display', 'registrar_pago', 'fecha_del_pago', 'medio_del_pago'),
+                }))
+            else:
+                fieldsets.append(('💸 Pago', {'fields': ('fecha_pago', 'medio_pago', 'pagada_por')}))
         if obj is not None and obj.estado != Compra.Estado.ANULADA:
             fieldsets.append(('❌ Anular', {
                 'fields': ('anular_compra', 'motivo_de_anulacion'),
@@ -131,6 +157,14 @@ class CompraAdmin(SoloAdministradoresMixin, AccionesSegurasMixin, admin.ModelAdm
         return f"${float(obj.total):,.0f}" if obj and obj.pk else "-"
     total_display.short_description = 'Total (sin IVA)'
 
+    def pago_display(self, obj):
+        if obj is None or obj.pk is None or obj.estado != Compra.Estado.RECIBIDA:
+            return "-"
+        if obj.fecha_pago:
+            return f"Pagada el {obj.fecha_pago:%d/%m/%Y}"
+        return format_html('<span style="color: #F44336; font-weight: bold;">Por pagar</span>')
+    pago_display.short_description = 'Pago'
+
     def save_model(self, request, obj, form, change):
         if not change:
             obj.creada_por = request.user
@@ -139,8 +173,13 @@ class CompraAdmin(SoloAdministradoresMixin, AccionesSegurasMixin, admin.ModelAdm
     def save_related(self, request, form, formsets, change):
         super().save_related(request, form, formsets, change)
         compra = form.instance
-        if form.cleaned_data.get('recibir_compra'):
-            self._ejecutar(request, compra.recibir, request.user)
+        datos = form.cleaned_data
+        pago = {'fecha_pago': datos.get('fecha_del_pago'), 'medio_pago': datos.get('medio_del_pago') or ''}
+        if datos.get('recibir_compra'):
+            self._ejecutar(request, partial(compra.recibir, pagar=bool(datos.get('pagada_al_recibir')), **pago),
+                           request.user)
+        elif datos.get('registrar_pago'):
+            self._ejecutar(request, partial(compra.pagar, **pago), request.user)
         elif form.cleaned_data.get('anular_compra'):
             self._ejecutar(request, compra.anular, form.cleaned_data['motivo_de_anulacion'], request.user)
 

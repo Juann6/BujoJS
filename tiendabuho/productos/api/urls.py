@@ -28,6 +28,8 @@ router.register('proveedores', operacion.ProveedorViewSet, basename='proveedor')
 router.register('compras', operacion.CompraViewSet, basename='compra')
 router.register('devoluciones', operacion.DevolucionViewSet, basename='devolucion')
 router.register('caja/turnos', operacion.TurnoCajaViewSet, basename='turno')
+router.register('gastos', operacion.GastoViewSet, basename='gasto')
+router.register('categorias-gasto', operacion.CategoriaGastoViewSet, basename='categoria-gasto')
 router.register('usuarios', UsuarioAdminViewSet, basename='usuario')
 
 TokenObtener = extend_schema_view(post=extend_schema(tags=['Cuenta'], summary="Iniciar sesión (JWT)"))(TokenObtainPairView)
@@ -51,6 +53,9 @@ urlpatterns = [
     path('reportes/ganancia/', reportes.ReporteGananciaView.as_view(), name='reporte-ganancia'),
     path('reportes/inventario/', reportes.ReporteInventarioView.as_view(), name='reporte-inventario'),
     path('reportes/caja/', reportes.ReporteCajaView.as_view(), name='reporte-caja'),
+    path('reportes/flujo-caja/', reportes.ReporteFlujoCajaView.as_view(), name='reporte-flujo-caja'),
+    path('reportes/estado-resultados/', reportes.ReporteEstadoResultadosView.as_view(),
+         name='reporte-estado-resultados'),
     path('esquema/', SpectacularAPIView.as_view(), name='esquema'),
     path('docs/', SpectacularSwaggerView.as_view(url_name='esquema'), name='docs'),
 ]

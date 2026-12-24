@@ -20,6 +20,7 @@ from django.db.models import F, Q, Sum
 from django.db.models.functions import Lower
 from django.utils import timezone
 
+from .gastos import MEDIOS_PAGO_EGRESO
 from .inventario import MovimientoInventario, bloquear_variaciones, mover_stock
 
 DOS_DECIMALES = Decimal('0.01')
@@ -130,6 +131,20 @@ class Compra(models.Model):
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
         editable=False, related_name='compras_anuladas',
     )
+
+    # Pago al proveedor. Por defecto se paga al recibir; si es a crédito queda
+    # como cuenta por pagar hasta que se marque como pagada.
+    fecha_limite_pago = models.DateField(
+        "fecha límite de pago", null=True, blank=True,
+        help_text="Para compras a crédito: hasta cuándo hay plazo para pagarla.",
+    )
+    fecha_pago = models.DateField("fecha de pago", null=True, blank=True, editable=False)
+    medio_pago = models.CharField("medio de pago", max_length=15, choices=MEDIOS_PAGO_EGRESO, blank=True,
+                                  editable=False)
+    pagada_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+        editable=False, related_name='compras_pagadas',
+    )
     fecha_creacion = models.DateTimeField(auto_now_add=True)
     fecha_actualizacion = models.DateTimeField(auto_now=True)
 
@@ -158,6 +173,15 @@ class Compra(models.Model):
     @property
     def es_editable(self):
         return self.estado == self.Estado.BORRADOR
+
+    @property
+    def esta_pagada(self):
+        return self.fecha_pago is not None
+
+    @property
+    def por_pagar(self):
+        """Recibida y sin pagar: es una cuenta por pagar al proveedor."""
+        return self.estado == self.Estado.RECIBIDA and self.fecha_pago is None
 
     def clean(self):
         super().clean()
@@ -206,10 +230,15 @@ class Compra(models.Model):
         })
         return self
 
-    def recibir(self, usuario=None):
-        """Suma las unidades al stock y recalcula el costo promedio. Devuelve False si ya estaba recibida."""
+    def recibir(self, usuario=None, pagar=True, fecha_pago=None, medio_pago=''):
+        """
+        Suma las unidades al stock y recalcula el costo promedio. Devuelve False si ya estaba recibida.
+        Por defecto queda pagada el día de la recepción; con pagar=False queda por pagar.
+        """
         from .variacion import Variacion
 
+        if pagar and fecha_pago and fecha_pago > timezone.localdate():
+            raise ValidationError({'fecha_pago': "La fecha de pago no puede ser futura."})
         with transaction.atomic():
             self._bloquear()
             if self.estado == self.Estado.RECIBIDA:
@@ -233,10 +262,29 @@ class Compra(models.Model):
                 + (f" (factura {self.numero_factura})" if self.numero_factura else ""),
                 usuario=usuario, compra=self,
             )
-            self._cambiar_estado(
-                self.Estado.RECIBIDA, fecha_recepcion=timezone.now(), recibida_por=usuario,
-            )
+            campos = {'fecha_recepcion': timezone.now(), 'recibida_por': usuario}
+            if pagar:
+                campos.update(fecha_pago=fecha_pago or timezone.localdate(), medio_pago=medio_pago or '',
+                              pagada_por=usuario)
+            self._cambiar_estado(self.Estado.RECIBIDA, **campos)
             return True
+
+    def pagar(self, usuario=None, fecha_pago=None, medio_pago=''):
+        """Marca como pagada una compra recibida que estaba por pagar."""
+        with transaction.atomic():
+            self._bloquear()
+            if self.estado != self.Estado.RECIBIDA:
+                raise ValidationError("Solo se pagan compras recibidas.")
+            if self.fecha_pago is not None:
+                raise ValidationError("La compra ya está pagada.")
+            fecha_pago = fecha_pago or timezone.localdate()
+            if fecha_pago > timezone.localdate():
+                raise ValidationError({'fecha_pago': "La fecha de pago no puede ser futura."})
+            self.fecha_pago, self.medio_pago, self.pagada_por = fecha_pago, medio_pago or '', usuario
+            Compra.objects.filter(pk=self.pk).update(
+                fecha_pago=self.fecha_pago, medio_pago=self.medio_pago, pagada_por=usuario,
+                fecha_actualizacion=timezone.now(),
+            )
 
     def anular(self, motivo, usuario=None):
         """Anula la compra. Si estaba recibida retira sus unidades y revierte el costo."""

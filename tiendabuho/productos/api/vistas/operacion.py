@@ -7,17 +7,18 @@ from rest_framework.exceptions import NotFound
 from rest_framework.response import Response
 
 from productos.models import (
-    Compra, DetalleCompra, Devolucion, LineaDevolucion, MovimientoCaja, MovimientoInventario,
-    Proveedor, TurnoCaja, mover_stock,
+    CategoriaGasto, Compra, DetalleCompra, Devolucion, Gasto, LineaDevolucion, MovimientoCaja,
+    MovimientoInventario, Proveedor, TurnoCaja, mover_stock,
 )
 from productos.serializers.operacion import (
-    AbrirTurnoSerializer, CerrarTurnoSerializer, CompraSerializer, DevolucionSerializer,
-    MovimientoCajaSerializer, MovimientoInventarioSerializer, MovimientoManualSerializer,
-    ProveedorSerializer, TurnoCajaSerializer,
+    AbrirTurnoSerializer, CategoriaGastoSerializer, CerrarTurnoSerializer, CompraSerializer,
+    DevolucionSerializer, GastoSerializer, MovimientoCajaSerializer, MovimientoInventarioSerializer,
+    MovimientoManualSerializer, PagarCompraSerializer, ProveedorSerializer, RecibirCompraSerializer,
+    TurnoCajaSerializer,
 )
 from productos.serializers.ventas import MotivoSerializer
 
-from ..filtros import CompraFiltro, DevolucionFiltro, MovimientoFiltro, TurnoFiltro
+from ..filtros import CompraFiltro, DevolucionFiltro, GastoFiltro, MovimientoFiltro, TurnoFiltro
 from ..permisos import EsAdministrador, EsPersonal, es_administrador
 
 
@@ -76,11 +77,27 @@ class CompraViewSet(viewsets.ModelViewSet):
     def _responder(self, compra):
         return Response(CompraSerializer(self.get_queryset().get(pk=compra.pk), context=self.get_serializer_context()).data)
 
-    @extend_schema(request=None, responses=CompraSerializer)
+    @extend_schema(request=RecibirCompraSerializer, responses=CompraSerializer,
+                   summary="Recibir la compra (por defecto queda pagada hoy; pagada=false la deja por pagar)")
     @action(detail=True, methods=['post'])
     def recibir(self, request, pk=None):
         compra = self.get_object()
-        compra.recibir(request.user)
+        datos = RecibirCompraSerializer(data=request.data)
+        datos.is_valid(raise_exception=True)
+        d = datos.validated_data
+        compra.recibir(request.user, pagar=d['pagada'], fecha_pago=d.get('fecha_pago'),
+                       medio_pago=d.get('medio_pago', ''))
+        return self._responder(compra)
+
+    @extend_schema(request=PagarCompraSerializer, responses=CompraSerializer,
+                   summary="Marcar como pagada una compra recibida a crédito")
+    @action(detail=True, methods=['post'])
+    def pagar(self, request, pk=None):
+        compra = self.get_object()
+        datos = PagarCompraSerializer(data=request.data)
+        datos.is_valid(raise_exception=True)
+        compra.pagar(request.user, fecha_pago=datos.validated_data.get('fecha_pago'),
+                     medio_pago=datos.validated_data['medio_pago'])
         return self._responder(compra)
 
     @extend_schema(request=MotivoSerializer, responses=CompraSerializer)
@@ -177,3 +194,49 @@ class TurnoCajaViewSet(mixins.CreateModelMixin, mixins.ListModelMixin, mixins.Re
         datos.is_valid(raise_exception=True)
         turno.cerrar(datos.validated_data['efectivo_contado'], datos.validated_data['nota'], request.user)
         return self._responder(turno)
+
+
+# ---------- Gastos (solo administradores) ----------
+
+@extend_schema(tags=['Gastos'])
+class CategoriaGastoViewSet(viewsets.ModelViewSet):
+    """Categorías de gasto. Una categoría con gastos no se borra: se desactiva."""
+    serializer_class = CategoriaGastoSerializer
+    permission_classes = [EsAdministrador]
+    queryset = CategoriaGasto.objects.all()
+    filterset_fields = ['activa', 'es_nomina']
+    search_fields = ['nombre']
+    ordering = ['nombre']
+
+
+@extend_schema(tags=['Gastos'])
+class GastoViewSet(mixins.CreateModelMixin, mixins.ListModelMixin, mixins.RetrieveModelMixin,
+                   mixins.UpdateModelMixin, viewsets.GenericViewSet):
+    """
+    Gastos del negocio. No se borran: POST gastos/{id}/anular/ con un motivo.
+    Filtros: ?desde=&hasta= (fecha del gasto), ?categoria=, ?medio_pago=, ?anulado=.
+    El comprobante se envía como archivo (multipart/form-data).
+    """
+    serializer_class = GastoSerializer
+    permission_classes = [EsAdministrador]
+    filterset_class = GastoFiltro
+    search_fields = ['descripcion', 'proveedor__nombre']
+    ordering_fields = ['fecha', 'valor']
+    ordering = ['-fecha', '-id']
+    http_method_names = ['get', 'post', 'patch', 'head', 'options']
+
+    def get_queryset(self):
+        return Gasto.objects.select_related('categoria', 'proveedor', 'registrado_por', 'anulado_por')
+
+    def perform_create(self, serializer):
+        serializer.save(registrado_por=self.request.user)
+
+    @extend_schema(request=MotivoSerializer, responses=GastoSerializer, summary="Anular un gasto")
+    @action(detail=True, methods=['post'])
+    def anular(self, request, pk=None):
+        gasto = self.get_object()
+        datos = MotivoSerializer(data=request.data)
+        datos.is_valid(raise_exception=True)
+        gasto.anular(datos.validated_data['motivo'], request.user)
+        return Response(GastoSerializer(self.get_queryset().get(pk=gasto.pk),
+                                        context=self.get_serializer_context()).data)

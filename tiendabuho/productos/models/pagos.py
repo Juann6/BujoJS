@@ -84,6 +84,9 @@ class Pago(models.Model):
     )
     fecha_creacion = models.DateTimeField(auto_now_add=True)
     fecha_confirmacion = models.DateTimeField(null=True, blank=True)
+    fecha_reembolso = models.DateTimeField(
+        null=True, blank=True, editable=False, help_text="Cuándo se devolvió el dinero (pagos reembolsados).",
+    )
 
     class Meta:
         verbose_name = "Pago"
@@ -225,7 +228,8 @@ class Pago(models.Model):
                 from .devoluciones import SaldoAFavor
                 SaldoAFavor.objects.filter(pk=pago.saldo_a_favor_id).update(saldo=F('saldo') + pago.monto)
             pago.estado = self.Estado.REEMBOLSADO
-            pago.save(update_fields=['estado', 'turno_reembolso'])
+            pago.fecha_reembolso = timezone.now()
+            pago.save(update_fields=['estado', 'turno_reembolso', 'fecha_reembolso'])
         self.refresh_from_db()
         return True
 

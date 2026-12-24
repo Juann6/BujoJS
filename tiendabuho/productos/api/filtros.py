@@ -5,7 +5,7 @@ from django.db.models.functions import Coalesce
 from django.utils import timezone
 
 from productos.models import (
-    Compra, DetalleVenta, Devolucion, MovimientoInventario, Pago, Producto, TurnoCaja, Variacion, Venta,
+    Compra, DetalleVenta, Devolucion, Gasto, MovimientoInventario, Pago, Producto, TurnoCaja, Variacion, Venta,
 )
 
 
@@ -104,10 +104,25 @@ class MovimientoFiltro(FechasFiltro):
 
 class CompraFiltro(FechasFiltro):
     campo_fecha = 'fecha_creacion'
+    por_pagar = django_filters.BooleanFilter(method='filtrar_por_pagar', label="Recibidas y sin pagar")
 
     class Meta:
         model = Compra
         fields = ['estado', 'proveedor']
+
+    def filtrar_por_pagar(self, queryset, nombre, valor):
+        condicion = {'estado': Compra.Estado.RECIBIDA, 'fecha_pago__isnull': True}
+        return queryset.filter(**condicion) if valor else queryset.exclude(**condicion)
+
+
+class GastoFiltro(django_filters.FilterSet):
+    """?desde=2026-01-01&hasta=2026-01-31 (fecha del gasto, incluidas)."""
+    desde = django_filters.DateFilter(field_name='fecha', lookup_expr='gte')
+    hasta = django_filters.DateFilter(field_name='fecha', lookup_expr='lte')
+
+    class Meta:
+        model = Gasto
+        fields = ['categoria', 'medio_pago', 'anulado', 'proveedor']
 
 
 class DevolucionFiltro(FechasFiltro):

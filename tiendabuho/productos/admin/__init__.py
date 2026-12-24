@@ -12,6 +12,7 @@ from .color import ColorAdmin
 from .compra import CompraAdmin
 from .configuracion import ConfiguracionSistemaAdmin
 from .descuento import DescuentoAdmin
+from .gastos import CategoriaGastoAdmin, GastoAdmin
 from .devolucion import DevolucionAdmin
 from .historial_precio import HistorialPrecioAdmin
 from .imagen import ImagenProductoAdmin
@@ -26,7 +27,7 @@ from .venta import VentaAdmin
 
 __all__ = [
     'CategoriaAdmin', 'ColorAdmin', 'CompraAdmin', 'ConfiguracionSistemaAdmin',
-    'DescuentoAdmin', 'DevolucionAdmin', 'HistorialPrecioAdmin', 'ImagenProductoAdmin',
+    'CategoriaGastoAdmin', 'DescuentoAdmin', 'DevolucionAdmin', 'GastoAdmin', 'HistorialPrecioAdmin', 'ImagenProductoAdmin',
     'MovimientoInventarioAdmin', 'PagoAdmin', 'ProductoAdmin', 'ProveedorAdmin',
     'SaldoAFavorAdmin', 'TallaAdmin', 'TurnoCajaAdmin', 'VariacionAdmin', 'VentaAdmin',
 ]

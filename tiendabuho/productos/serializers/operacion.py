@@ -3,8 +3,8 @@ from django.db import transaction
 from rest_framework import serializers
 
 from productos.models import (
-    Compra, DetalleCompra, Devolucion, LineaDevolucion, MovimientoCaja, MovimientoInventario,
-    Proveedor, TurnoCaja,
+    MEDIOS_PAGO_EGRESO, CategoriaGasto, Compra, DetalleCompra, Devolucion, Gasto, LineaDevolucion,
+    MovimientoCaja, MovimientoInventario, Proveedor, TurnoCaja,
 )
 
 from ..api.permisos import es_administrador
@@ -79,13 +79,16 @@ class CompraSerializer(ValidarModeloMixin, serializers.ModelSerializer):
     borrador: la lista nueva reemplaza la anterior. Costos SIN IVA.
     """
     detalles = DetalleCompraSerializer(many=True)
+    por_pagar = serializers.BooleanField(read_only=True, help_text="Recibida y sin pagar (cuenta por pagar).")
 
     class Meta:
         model = Compra
         fields = ['id', 'proveedor', 'estado', 'numero_factura', 'fecha_compra', 'total', 'notas',
                   'detalles', 'creada_por', 'fecha_recepcion', 'recibida_por',
+                  'fecha_limite_pago', 'fecha_pago', 'medio_pago', 'pagada_por', 'por_pagar',
                   'motivo_anulacion', 'fecha_anulacion', 'anulada_por']
         read_only_fields = ['estado', 'total', 'creada_por', 'fecha_recepcion', 'recibida_por',
+                            'fecha_pago', 'medio_pago', 'pagada_por', 'por_pagar',
                             'motivo_anulacion', 'fecha_anulacion', 'anulada_por']
 
     def validate_detalles(self, detalles):
@@ -215,3 +218,45 @@ class AbrirTurnoSerializer(serializers.Serializer):
 class CerrarTurnoSerializer(serializers.Serializer):
     efectivo_contado = serializers.DecimalField(max_digits=12, decimal_places=2, min_value=0)
     nota = serializers.CharField(required=False, allow_blank=True, default='')
+
+
+class RecibirCompraSerializer(serializers.Serializer):
+    """Por defecto la compra queda pagada al recibirla, hoy."""
+    pagada = serializers.BooleanField(default=True, help_text="false = a crédito: queda por pagar.")
+    fecha_pago = serializers.DateField(required=False, help_text="Por defecto, hoy.")
+    medio_pago = serializers.ChoiceField(choices=MEDIOS_PAGO_EGRESO, required=False, allow_blank=True)
+
+
+class PagarCompraSerializer(serializers.Serializer):
+    fecha_pago = serializers.DateField(required=False, help_text="Por defecto, hoy.")
+    medio_pago = serializers.ChoiceField(choices=MEDIOS_PAGO_EGRESO)
+
+
+# ---------- Gastos ----------
+
+class CategoriaGastoSerializer(ValidarModeloMixin, serializers.ModelSerializer):
+    class Meta:
+        model = CategoriaGasto
+        fields = ['id', 'nombre', 'es_nomina', 'activa']
+
+
+class GastoSerializer(ValidarModeloMixin, serializers.ModelSerializer):
+    categoria_nombre = serializers.CharField(source='categoria.nombre', read_only=True)
+    es_nomina = serializers.BooleanField(source='categoria.es_nomina', read_only=True)
+    proveedor_nombre = serializers.CharField(source='proveedor.nombre', read_only=True, default=None)
+    registrado_por = serializers.CharField(source='registrado_por.username', read_only=True, default=None)
+    anulado_por = serializers.CharField(source='anulado_por.username', read_only=True, default=None)
+
+    class Meta:
+        model = Gasto
+        fields = ['id', 'fecha', 'categoria', 'categoria_nombre', 'es_nomina', 'descripcion', 'valor',
+                  'medio_pago', 'proveedor', 'proveedor_nombre', 'comprobante', 'registrado_por',
+                  'anulado', 'motivo_anulacion', 'fecha_anulacion', 'anulado_por',
+                  'fecha_creacion', 'fecha_actualizacion']
+        read_only_fields = ['anulado', 'motivo_anulacion', 'fecha_anulacion', 'fecha_creacion',
+                            'fecha_actualizacion']
+
+    def validate(self, attrs):
+        if self.instance is not None and self.instance.anulado:
+            raise serializers.ValidationError("Un gasto anulado no se puede cambiar.")
+        return super().validate(attrs)

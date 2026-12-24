@@ -6,7 +6,7 @@ Reportes (solo administradores). Parámetros comunes: ?desde=AAAA-MM-DD&hasta=AA
 - Una devolución o cambio cuenta en la fecha en que se confirmó y se descuenta.
 - Los montos de ganancia van SIN IVA; el envío no entra en la ganancia por producto.
 """
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import Decimal
 
 from django.db.models import Count, DecimalField, ExpressionWrapper, F, Q, Sum
@@ -18,8 +18,10 @@ from rest_framework import serializers
 from rest_framework.response import Response as RespuestaDRF
 from rest_framework.views import APIView
 
+from productos.finanzas import fecha_acreditacion
 from productos.models import (
-    DetalleVenta, Devolucion, LineaDevolucion, Pago, TurnoCaja, Variacion, Venta, unidades_apartadas,
+    Compra, DetalleVenta, Devolucion, Gasto, LineaDevolucion, Pago, TurnoCaja, Variacion, Venta,
+    unidades_apartadas,
 )
 
 from productos.serializers.base import montos_a_texto
@@ -405,4 +407,191 @@ class ReporteCajaView(ReporteBase):
                 'cobros_por_metodo': por_metodo,
             },
             'turnos': filas,
+        })
+
+
+# ---------- Finanzas ----------
+
+MAX_DIAS_FLUJO = 366
+METODOS_SIN_DINERO = [Pago.Metodo.SALDO_A_FAVOR, Pago.Metodo.CAMBIO]  # Créditos: el dinero ya había entrado
+
+
+@extend_schema(tags=['Reportes'], responses=OpenApiTypes.OBJECT, parameters=PARAMETROS_FECHAS)
+class ReporteFlujoCajaView(ReporteBase):
+    """
+    Dinero que entra y sale, día por día.
+
+    - Entradas: pagos confirmados (también los que después se reembolsaron), en la fecha en
+      que el dinero se acredita: tarjeta y pasarela el día hábil siguiente (sin festivos de
+      Colombia), los demás el mismo día. El saldo a favor y el crédito por cambio no son
+      dinero nuevo y no cuentan.
+    - Salidas: gastos no anulados, compras pagadas (en su fecha de pago) y reembolsos en
+      dinero. Los retiros de efectivo de la caja no cuentan como salida.
+    """
+
+    def get(self, request):
+        d = self.parametros(request)
+        if (d['hasta'] - d['desde']).days >= MAX_DIAS_FLUJO:
+            raise serializers.ValidationError({'hasta': f"El rango puede ser de máximo {MAX_DIAS_FLUJO} días."})
+        dias = {}
+        fecha = d['desde']
+        while fecha <= d['hasta']:
+            dias[fecha] = {'fecha': fecha, 'entradas': CERO, 'salidas': CERO}
+            fecha += timedelta(days=1)
+        entradas_por_metodo, salidas_por_categoria = {}, {}
+
+        def entrada(fecha, metodo, monto):
+            if fecha in dias:
+                dias[fecha]['entradas'] += monto
+                entradas_por_metodo[metodo] = entradas_por_metodo.get(metodo, CERO) + monto
+
+        def salida(fecha, categoria, monto):
+            if fecha in dias:
+                dias[fecha]['salidas'] += monto
+                salidas_por_categoria[categoria] = salidas_por_categoria.get(categoria, CERO) + monto
+
+        # Entradas: un pago con tarjeta del último día del rango anterior puede acreditarse dentro
+        margen = d['desde'] - timedelta(days=15)
+        for p in (Pago.objects.filter(estado__in=[Pago.Estado.CONFIRMADO, Pago.Estado.REEMBOLSADO],
+                                      fecha_confirmacion__date__gte=margen,
+                                      fecha_confirmacion__date__lte=d['hasta'])
+                  .exclude(metodo__in=METODOS_SIN_DINERO).values('metodo', 'monto', 'fecha_confirmacion')):
+            entrada(fecha_acreditacion(p['metodo'], timezone.localdate(p['fecha_confirmacion'])), p['metodo'], p['monto'])
+
+        # Salidas
+        for g in (Gasto.objects.vigentes().filter(fecha__gte=d['desde'], fecha__lte=d['hasta'])
+                  .values('fecha', 'categoria__nombre', 'valor')):
+            salida(g['fecha'], g['categoria__nombre'], g['valor'])
+        for c in (Compra.objects.exclude(estado=Compra.Estado.ANULADA)
+                  .filter(fecha_pago__gte=d['desde'], fecha_pago__lte=d['hasta']).values('fecha_pago', 'total')):
+            salida(c['fecha_pago'], "Compras a proveedores", c['total'])
+        for x in (self.devoluciones(d).filter(forma_reembolso=Devolucion.Forma.REEMBOLSO)
+                  .values('fecha_confirmacion', 'valor_total')):
+            salida(timezone.localdate(x['fecha_confirmacion']), "Reembolsos a clientes", x['valor_total'])
+        for p in (Pago.objects.filter(estado=Pago.Estado.REEMBOLSADO, fecha_reembolso__date__gte=d['desde'],
+                                      fecha_reembolso__date__lte=d['hasta'])
+                  .exclude(metodo__in=METODOS_SIN_DINERO).values('fecha_reembolso', 'monto')):
+            salida(timezone.localdate(p['fecha_reembolso']), "Reembolsos a clientes", p['monto'])
+
+        saldo = CERO
+        filas = []
+        for fila in dias.values():
+            fila['neto'] = fila['entradas'] - fila['salidas']
+            saldo += fila['neto']
+            fila['saldo_acumulado'] = saldo
+            filas.append(fila)
+
+        por_pagar = Compra.objects.filter(estado=Compra.Estado.RECIBIDA, fecha_pago__isnull=True)
+        vencidas = por_pagar.filter(fecha_limite_pago__lt=timezone.localdate())
+        entradas = sum(entradas_por_metodo.values(), CERO)
+        salidas = sum(salidas_por_categoria.values(), CERO)
+        return Response({
+            'desde': d['desde'], 'hasta': d['hasta'],
+            'totales': {'entradas': entradas, 'salidas': salidas, 'neto': entradas - salidas},
+            'entradas_por_metodo': dict(sorted(entradas_por_metodo.items())),
+            'salidas_por_categoria': dict(sorted(salidas_por_categoria.items())),
+            'cuentas_por_pagar': {
+                'compras': por_pagar.count(), 'total': por_pagar.aggregate(t=Sum('total'))['t'] or CERO,
+                'vencidas': vencidas.count(), 'total_vencido': vencidas.aggregate(t=Sum('total'))['t'] or CERO,
+            },
+            'dias': filas,
+        })
+
+
+class MesSerializer(serializers.Serializer):
+    mes = serializers.RegexField(r'^\d{4}-(0[1-9]|1[0-2])$', required=False,
+                                 error_messages={'invalid': "Usa el formato AAAA-MM."})
+
+
+def _limites_mes(anio, mes):
+    inicio = date(anio, mes, 1)
+    siguiente = date(anio + (mes == 12), mes % 12 + 1, 1)
+    return inicio, siguiente - timedelta(days=1)
+
+
+def _porcentaje(parte, total):
+    return (parte / total * 100).quantize(Decimal('0.01')) if total else CERO
+
+
+def estado_resultados(inicio, fin):
+    """Ventas netas, costo, utilidad bruta, gastos y utilidad operacional de un período (sin IVA)."""
+    rango = {'desde': inicio, 'hasta': fin}
+    ventas = ReporteBase.ventas(rango)
+    categoria = 'variacion__producto__categoria__nombre'
+    filas = {}
+
+    def fila(nombre):
+        nombre = nombre or "Sin categoría"
+        return filas.setdefault(nombre, {'categoria': nombre, 'ventas_brutas': CERO, 'devoluciones': CERO,
+                                         'costo_ventas': CERO})
+
+    for x in (DetalleVenta.objects.filter(venta__in=ventas).values(categoria)
+              .annotate(ingresos=Sum(INGRESO_LINEA_SIN_IVA), costo=Sum(multiplicar('cantidad', 'costo_unitario')))):
+        f = fila(x[categoria])
+        f['ventas_brutas'] += x['ingresos'] or CERO
+        f['costo_ventas'] += x['costo'] or CERO
+    for x in (LineaDevolucion.objects.filter(devolucion__in=ReporteBase.devoluciones(rango))
+              .values('detalle_venta__' + categoria)
+              .annotate(ingresos=Sum(INGRESO_DEVUELTO_SIN_IVA),
+                        costo=Sum(multiplicar('cantidad', 'detalle_venta__costo_unitario'),
+                                  filter=Q(reingresa_stock=True)))):
+        f = fila(x['detalle_venta__' + categoria])
+        f['devoluciones'] += (x['ingresos'] or CERO).quantize(Decimal('0.01'))
+        f['costo_ventas'] -= x['costo'] or CERO  # Lo que volvió al stock recupera su costo
+
+    por_categoria = []
+    for f in sorted(filas.values(), key=lambda f: f['categoria']):
+        f['ventas_netas'] = f['ventas_brutas'] - f['devoluciones']
+        f['utilidad_bruta'] = f['ventas_netas'] - f['costo_ventas']
+        por_categoria.append(f)
+    ventas_netas = sum((f['ventas_netas'] for f in por_categoria), CERO)
+    costo = sum((f['costo_ventas'] for f in por_categoria), CERO)
+    envios = ventas.aggregate(t=Sum('costo_envio'))['t'] or CERO
+    ingresos = ventas_netas + envios
+    utilidad_bruta = ingresos - costo
+
+    gastos = [{'categoria': g['categoria__nombre'], 'es_nomina': g['categoria__es_nomina'], 'total': g['total']}
+              for g in (Gasto.objects.vigentes().filter(fecha__gte=inicio, fecha__lte=fin)
+                        .values('categoria__nombre', 'categoria__es_nomina').annotate(total=Sum('valor'))
+                        .order_by('categoria__nombre'))]
+    total_gastos = sum((g['total'] for g in gastos), CERO)
+    utilidad_operacional = utilidad_bruta - total_gastos
+    return {
+        'desde': inicio, 'hasta': fin,
+        'ventas_por_categoria': por_categoria,
+        'ventas_brutas': sum((f['ventas_brutas'] for f in por_categoria), CERO),
+        'devoluciones': sum((f['devoluciones'] for f in por_categoria), CERO),
+        'ventas_netas': ventas_netas,
+        'ingresos_envios': envios,
+        'ingresos_totales': ingresos,
+        'costo_ventas': costo,
+        'utilidad_bruta': utilidad_bruta,
+        'margen_bruto_porcentaje': _porcentaje(utilidad_bruta, ingresos),
+        'gastos_por_categoria': gastos,
+        'total_gastos': total_gastos,
+        'utilidad_operacional': utilidad_operacional,
+        'margen_operacional_porcentaje': _porcentaje(utilidad_operacional, ingresos),
+    }
+
+
+@extend_schema(tags=['Reportes'], responses=OpenApiTypes.OBJECT, parameters=[
+    OpenApiParameter('mes', str, description="AAAA-MM (por defecto, el mes actual)")])
+class ReporteEstadoResultadosView(ReporteBase):
+    """
+    Estado de resultados de un mes, sin IVA, con el mes anterior para comparar.
+    Una venta cuenta en el mes en que se pagó y una devolución en el mes en que se confirmó.
+    """
+
+    def get(self, request):
+        datos = MesSerializer(data=request.query_params)
+        datos.is_valid(raise_exception=True)
+        mes = datos.validated_data.get('mes') or timezone.localdate().strftime('%Y-%m')
+        anio, numero = (int(p) for p in mes.split('-'))
+        inicio, fin = _limites_mes(anio, numero)
+        anterior_inicio, anterior_fin = _limites_mes(anio - (numero == 1), (numero - 2) % 12 + 1)
+        return Response({
+            'mes': mes,
+            'actual': estado_resultados(inicio, fin),
+            'mes_anterior': {'mes': anterior_inicio.strftime('%Y-%m'),
+                             **estado_resultados(anterior_inicio, anterior_fin)},
         })

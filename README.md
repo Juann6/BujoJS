@@ -115,8 +115,8 @@ El rol se cambia en `usuarios/` o en el admin. Al guardarlo, el usuario queda en
 | Tienda en línea (sin sesión) | `tienda/configuracion/`, `pedidos/cotizar/`, `pedidos/` (crear), `pedidos/consultar/`, `pedidos/{id}/pagar/` |
 | Ventas | `pedidos/` (en línea), `ventas/` (tienda), `pagos/`, `saldos-a-favor/` |
 | Operación | `inventario/movimientos/`, `proveedores/`, `compras/`, `devoluciones/`, `caja/turnos/` |
-| Administración (solo administradores) | `usuarios/`, `tienda/configuracion/completa/` |
-| Reportes (solo administradores) | `reportes/ventas/`, `reportes/mas-vendidos/`, `reportes/ganancia/`, `reportes/inventario/`, `reportes/caja/` |
+| Administración (solo administradores) | `usuarios/`, `tienda/configuracion/completa/`, `gastos/`, `categorias-gasto/` |
+| Reportes (solo administradores) | `reportes/ventas/`, `reportes/mas-vendidos/`, `reportes/ganancia/`, `reportes/inventario/`, `reportes/caja/`, `reportes/flujo-caja/`, `reportes/estado-resultados/` |
 
 Los montos de dinero se devuelven como texto con dos decimales (por ejemplo `"45900.00"`) para no perder precisión.
 
@@ -173,7 +173,10 @@ La pasarela confirma o rechaza los pagos con `POST pagos/webhook/`. Cada petici�
 - **Precio final:** (precio sin IVA − descuento vigente) + IVA si aplica, redondeado según la configuración. La tienda pública muestra `precio_final`, `precio_antes_descuento` (para el precio tachado) y el descuento; nunca costos, porcentajes ni márgenes.
 - **Margen:** (precio sin IVA − costo por unidad vendida) / precio sin IVA. El costo por unidad vendida es el costo promedio más los costos fijos, el mismo que queda guardado en cada venta.
 - **Productos sin opciones:** para velas, aretes y similares se usan el color y la talla **Única**. Si todas las variaciones de un producto son Única/Única, el producto trae `tiene_opciones: false` y el front oculta los selectores.
-- **Compras:** pasan por borrador, recibida o anulada. Al recibir una compra, el stock sube.
+- **Compras:** pasan por borrador, recibida o anulada. Al recibir una compra, el stock sube. Por defecto queda pagada el día en que se recibe (`POST compras/{id}/recibir/` con `medio_pago` y, si se quiere, `fecha_pago`). Con `"pagada": false` queda como cuenta por pagar (`GET compras/?por_pagar=true`) y se paga después con `POST compras/{id}/pagar/` (`medio_pago` obligatorio, `fecha_pago` opcional y nunca futura). `fecha_limite_pago` es opcional y sirve para ver las compras vencidas.
+- **Gastos:** `gastos/` registra arriendo, servicios, nómina y demás con fecha, categoría, valor, medio de pago, proveedor opcional y comprobante (PDF, JPG o PNG de máximo 5 MB, enviado como `multipart/form-data`). No se borran: se anulan con `POST gastos/{id}/anular/` y un `motivo`. Las categorías (`categorias-gasto/`) traen 8 iniciales; una con gastos no se borra, se desactiva. La categoría Nómina está marcada con `es_nomina`. Gastos y reportes financieros solo los ve un administrador.
+- **Flujo de caja:** `reportes/flujo-caja/?desde=&hasta=` (máximo 366 días) muestra el dinero que entra y sale por día, con el saldo acumulado. Entradas: pagos confirmados en la fecha en que se acredita el dinero; tarjeta y Wompi el día hábil siguiente (sin sábados, domingos ni festivos de Colombia), los demás el mismo día. El saldo a favor y el crédito por cambio no son dinero nuevo. Salidas: gastos vigentes, compras pagadas (en su fecha de pago) y reembolsos en dinero. Los retiros de efectivo de la caja no cuentan como salida: un gasto pagado con la caja se registra como gasto con medio "efectivo". También muestra las cuentas por pagar y cuántas están vencidas.
+- **Estado de resultados:** `reportes/estado-resultados/?mes=AAAA-MM` (por defecto, el mes actual), sin IVA y con el mes anterior para comparar: ventas por categoría menos devoluciones, ingresos por envíos, costo de ventas (lo que vuelve al stock recupera su costo; lo dañado queda como pérdida), utilidad bruta, gastos por categoría y utilidad operacional. Una venta cuenta en el mes en que se pagó y una devolución en el mes en que se confirmó.
 - **Devoluciones y cambios:** solo dentro del plazo configurado, y nunca modifican la venta original. El reembolso puede ser en dinero o en saldo a favor, y el saldo a favor sirve para pagar. Un cambio puede cobrar la diferencia, pero no la reembolsa. El envío no se devuelve.
 - **Caja:** cada vendedor necesita un turno abierto para cobrar en tienda. Los retiros y los ingresos de efectivo llevan un motivo. El cierre es ciego: el vendedor cuenta el efectivo sin ver el valor esperado, y si hay diferencia debe escribir una nota.
 - **Métodos de pago:** efectivo, tarjeta, Nequi, Daviplata, QR y llave (Bre-B) son de la tienda; transferencia bancaria, pasarela y saldo a favor también se usan en línea. El resumen del turno y `reportes/caja/` muestran el total de cada método, pero solo el efectivo cuenta para el cierre.
@@ -196,6 +199,8 @@ tiendabuho/
     ├── admin/               # un archivo por modelo del admin
     ├── serializers/         # serializadores de la API
     ├── api/                 # vistas, permisos, filtros, paginación y URLs
+    ├── pasarelas/           # Wompi y la pasarela simulada
+    ├── finanzas.py          # días hábiles y fecha de acreditación del dinero
     ├── management/commands/ # comandos programables
     ├── migrations/
     └── tests/
