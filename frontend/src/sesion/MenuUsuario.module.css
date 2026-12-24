@@ -1,0 +1,53 @@
+.menu {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  font-size: 14px;
+}
+
+.nombre {
+  font-weight: 600;
+}
+
+.enlace,
+.salir {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--tactil);
+  padding: 0 10px;
+  border-radius: var(--radio);
+  border: 0;
+  background: none;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  color: inherit;
+}
+
+.claro .enlace,
+.claro .salir {
+  color: var(--tinta-2);
+}
+
+.claro .salir:hover,
+.claro .enlace:hover {
+  background: var(--acento-suave);
+  color: var(--tinta);
+}
+
+.oscuro {
+  color: var(--marca-texto);
+}
+
+.oscuro .enlace,
+.oscuro .salir {
+  color: color-mix(in srgb, var(--marca-texto) 78%, transparent);
+}
+
+.oscuro .salir:hover,
+.oscuro .enlace:hover {
+  background: color-mix(in srgb, var(--marca-texto) 16%, transparent);
+  color: var(--marca-texto);
+}

@@ -1,0 +1,29 @@
+.aviso {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: var(--radio);
+  font-size: 14px;
+}
+
+.info {
+  background: var(--info-bg);
+  color: var(--info);
+}
+
+.ok {
+  background: var(--ok-bg);
+  color: var(--ok);
+}
+
+.icono {
+  flex: none;
+  margin-top: 1px;
+}
+
+.texto {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}

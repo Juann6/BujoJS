@@ -1,16 +1,46 @@
+import type { ReactElement } from 'react'
 import type { RouteObject } from 'react-router'
 
 import { EstructuraAdmin } from './apps/admin/EstructuraAdmin'
 import { EstructuraCaja } from './apps/caja/EstructuraCaja'
 import { PANTALLAS_ADMIN, PANTALLAS_CAJA, PANTALLAS_TIENDA, type Pantalla } from './apps/pantallas'
+import { CambiarClave } from './apps/tienda/cuenta/CambiarClave'
+import { CrearCuenta } from './apps/tienda/cuenta/CrearCuenta'
+import { Ingresar } from './apps/tienda/cuenta/Ingresar'
+import { MiCuenta } from './apps/tienda/cuenta/MiCuenta'
+import { RecuperarClave } from './apps/tienda/cuenta/RecuperarClave'
 import { EstructuraTienda } from './apps/tienda/EstructuraTienda'
 import { ErrorRuta, NoEncontrada } from './componentes/ErrorRuta'
 import { PantallaPendiente } from './componentes/PantallaPendiente'
+import { RequiereSesion } from './sesion/Guardas'
+import { Raiz } from './sesion/Raiz'
+import { ROLES_ADMIN, ROLES_CAJA } from './sesion/roles'
 
-function hijas(pantallas: Pantalla[]): RouteObject[] {
+/** Pantallas ya programadas, por ruta. Las demás muestran «se programa en la fase N». */
+type Hechas = Record<string, ReactElement>
+
+const TIENDA: Hechas = {
+  ingresar: <Ingresar />,
+  'crear-cuenta': <CrearCuenta />,
+  'recuperar-clave': <RecuperarClave />,
+  'cambiar-clave': (
+    <RequiereSesion>
+      <CambiarClave />
+    </RequiereSesion>
+  ),
+  cuenta: (
+    <RequiereSesion>
+      <MiCuenta />
+    </RequiereSesion>
+  ),
+}
+
+function hijas(pantallas: Pantalla[], hechas: Hechas = {}): RouteObject[] {
   return [
     ...pantallas.map((p) => {
-      const elemento = <PantallaPendiente codigo={p.codigo} titulo={p.titulo} fase={p.fase} />
+      const elemento = hechas[p.ruta] ?? (
+        <PantallaPendiente codigo={p.codigo} titulo={p.titulo} fase={p.fase} />
+      )
       return p.ruta === ''
         ? { index: true, element: elemento }
         : { path: p.ruta, element: elemento }
@@ -19,24 +49,41 @@ function hijas(pantallas: Pantalla[]): RouteObject[] {
   ]
 }
 
-/** Las tres aplicaciones. Las guardas por rol llegan en la fase 1. */
+/**
+ * Las tres aplicaciones dentro de la sesión (Raiz). La caja la usan vendedores y
+ * administradores; la administración, solo administradores. La API valida de nuevo cada petición.
+ */
 export const rutas: RouteObject[] = [
   {
-    path: '/caja',
-    element: <EstructuraCaja />,
+    element: <Raiz />,
     errorElement: <ErrorRuta />,
-    children: hijas(PANTALLAS_CAJA),
-  },
-  {
-    path: '/admin',
-    element: <EstructuraAdmin />,
-    errorElement: <ErrorRuta />,
-    children: hijas(PANTALLAS_ADMIN),
-  },
-  {
-    path: '/',
-    element: <EstructuraTienda />,
-    errorElement: <ErrorRuta />,
-    children: hijas(PANTALLAS_TIENDA),
+    children: [
+      {
+        path: '/caja',
+        element: (
+          <RequiereSesion roles={ROLES_CAJA}>
+            <EstructuraCaja />
+          </RequiereSesion>
+        ),
+        errorElement: <ErrorRuta />,
+        children: hijas(PANTALLAS_CAJA),
+      },
+      {
+        path: '/admin',
+        element: (
+          <RequiereSesion roles={ROLES_ADMIN}>
+            <EstructuraAdmin />
+          </RequiereSesion>
+        ),
+        errorElement: <ErrorRuta />,
+        children: hijas(PANTALLAS_ADMIN),
+      },
+      {
+        path: '/',
+        element: <EstructuraTienda />,
+        errorElement: <ErrorRuta />,
+        children: hijas(PANTALLAS_TIENDA, TIENDA),
+      },
+    ],
   },
 ]

@@ -25,6 +25,8 @@ export const PANTALLAS_TIENDA: Pantalla[] = [
   { codigo: 'T8', titulo: 'Crear cuenta', ruta: 'crear-cuenta', fase: 1 },
   // El correo de recuperación enlaza a /recuperar-clave?uid=…&token=…
   { codigo: 'T8', titulo: 'Recuperar contraseña', ruta: 'recuperar-clave', fase: 1 },
+  // También la pide la API cuando la contraseña es temporal (codigo "debe_cambiar_clave")
+  { codigo: 'T8', titulo: 'Cambiar contraseña', ruta: 'cambiar-clave', fase: 1 },
   { codigo: 'T9', titulo: 'Mi cuenta', ruta: 'cuenta', fase: 1, menu: 'Cuenta' },
 ]
 

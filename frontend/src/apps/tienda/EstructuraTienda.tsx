@@ -2,6 +2,8 @@ import { Home, LayoutGrid, ShoppingBag, User } from 'lucide-react'
 import type { ComponentType } from 'react'
 import { Link, NavLink, Outlet } from 'react-router'
 
+import { useSesion } from '../../sesion/contexto'
+import { inicioPorRol, nombreVisible } from '../../sesion/roles'
 import { enlace, PANTALLAS_TIENDA } from '../pantallas'
 import estilos from './EstructuraTienda.module.css'
 
@@ -16,6 +18,8 @@ const MENU = PANTALLAS_TIENDA.filter((p) => p.menu)
 
 /** Tienda en línea: celular primero, con barra inferior; en pantallas anchas el menú va arriba. */
 export function EstructuraTienda() {
+  const { usuario, estado } = useSesion()
+  const inicioPersonal = usuario && usuario.rol !== 'CLIENTE' ? inicioPorRol(usuario.rol) : null
   return (
     <div className={estilos.tienda}>
       <a href="#contenido" className="saltar-contenido">
@@ -37,6 +41,24 @@ export function EstructuraTienda() {
             </NavLink>
           ))}
         </nav>
+        <div className={estilos.sesion}>
+          {inicioPersonal && (
+            <Link to={inicioPersonal} className={estilos.enlace}>
+              {inicioPersonal === '/admin' ? 'Administración' : 'Caja'}
+            </Link>
+          )}
+          {usuario ? (
+            <Link to="/cuenta" className={estilos.enlace}>
+              <span className={estilos.nombre}>{nombreVisible(usuario)}</span>
+            </Link>
+          ) : (
+            estado !== 'cargando' && (
+              <Link to="/ingresar" className={estilos.enlace}>
+                Ingresar
+              </Link>
+            )
+          )}
+        </div>
       </header>
       <main id="contenido" className={estilos.contenido} tabIndex={-1}>
         <Outlet />

@@ -2,6 +2,8 @@ import { Banknote, Lock, ReceiptText, ScanBarcode, Truck, Undo2 } from 'lucide-r
 import type { ComponentType } from 'react'
 import { NavLink, Outlet } from 'react-router'
 
+import { useSesion } from '../../sesion/contexto'
+import { MenuUsuario } from '../../sesion/MenuUsuario'
 import { enlace, PANTALLAS_CAJA } from '../pantallas'
 import estilos from './EstructuraCaja.module.css'
 
@@ -18,6 +20,8 @@ const MENU = PANTALLAS_CAJA.filter((p) => p.menu)
 
 /** Caja: computador en el mostrador, con barra superior. */
 export function EstructuraCaja() {
+  const { usuario } = useSesion()
+  const enlaces = usuario?.rol === 'ADMINISTRADOR' ? [{ a: '/admin', texto: 'Administración' }] : []
   return (
     <div className={estilos.caja}>
       <a href="#contenido" className="saltar-contenido">
@@ -41,6 +45,9 @@ export function EstructuraCaja() {
             )
           })}
         </nav>
+        <div className={estilos.usuario}>
+          <MenuUsuario tema="oscuro" enlaces={enlaces} />
+        </div>
       </header>
       <main id="contenido" className={estilos.contenido} tabIndex={-1}>
         <Outlet />

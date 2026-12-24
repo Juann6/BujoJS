@@ -21,15 +21,15 @@ npm run dev            # http://localhost:5173
 
 ## Comandos
 
-| Comando | Qué hace |
-|---|---|
-| `npm run dev` | Servidor de desarrollo en el puerto 5173 |
-| `npm run build` | Revisa los tipos y genera `dist/` |
-| `npm run lint` | ESLint, con reglas de accesibilidad |
-| `npm run typecheck` | TypeScript sin generar archivos |
-| `npm test` | Pruebas con Vitest y MSW |
-| `npm run test:e2e` | Recorridos con Playwright (fase 6) |
-| `npm run format` | Formatea con Prettier |
+| Comando             | Qué hace                                                          |
+| ------------------- | ----------------------------------------------------------------- |
+| `npm run dev`       | Servidor de desarrollo en el puerto 5173                          |
+| `npm run build`     | Revisa los tipos y genera `dist/`                                 |
+| `npm run lint`      | ESLint, con reglas de accesibilidad                               |
+| `npm run typecheck` | TypeScript sin generar archivos                                   |
+| `npm test`          | Pruebas con Vitest y MSW                                          |
+| `npm run test:e2e`  | Recorridos con Playwright (fase 6)                                |
+| `npm run format`    | Formatea con Prettier                                             |
 | `npm run api:tipos` | Regenera `src/api/esquema.d.ts` desde `../tiendabuho/esquema.yml` |
 
 Para actualizar los tipos cuando cambie la API, genera primero el esquema desde
@@ -45,6 +45,7 @@ front compile sin el servidor encendido.
 ## Estructura
 
 - `src/api/`: cliente tipado (`openapi-fetch`), tokens y errores.
+- `src/sesion/`: sesión (ingresar, salir, sesión vencida), guardas por rol y contraseña temporal.
 - `src/componentes/`: botones, campos, tablas, estados, diálogos.
 - `src/apps/`: la estructura y las pantallas de tienda, caja y administración.
 - `src/estilos/`: variables de diseño (`tokens.css`) y estilos globales.

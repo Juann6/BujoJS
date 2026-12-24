@@ -29,6 +29,20 @@
   gap: 4px;
 }
 
+.sesion {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.nombre {
+  max-width: 14ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .enlace {
   display: inline-flex;
   align-items: center;

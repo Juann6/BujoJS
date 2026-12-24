@@ -46,6 +46,10 @@
   background: color-mix(in srgb, var(--marca-texto) 16%, transparent);
 }
 
+.usuario {
+  margin-left: auto;
+}
+
 .contenido {
   flex: 1;
   padding: 20px;

@@ -12,8 +12,8 @@ Ninguno por ahora. La fase 0 comparó `docs/front/PLAN_FRONT.md` con
 
 - **Renovar el token:** `POST /api/v1/auth/token/renovar/` devuelve solo `access`
   (no hay rotación del `refresh`). Ya está resuelto en `src/api/cliente.ts`.
-- **Contraseña temporal:** un 403 con `codigo: "debe_cambiar_clave"` debe llevar
-  a la pantalla de cambiar contraseña (fase 1).
+- **Contraseña temporal:** un 403 con `codigo: "debe_cambiar_clave"` lleva a
+  `/cambiar-clave` (hecho en la fase 1).
 - **Carrito (T4):** el resumen se pide a `POST pedidos/cotizar/`; `tipo_envio`
   es `LOCAL` o `ENVIO`.
 - **Envío por zona (T5/T6):** un pedido con `ENVIO` queda con

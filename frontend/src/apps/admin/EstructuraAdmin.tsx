@@ -1,5 +1,6 @@
 import { NavLink, Outlet } from 'react-router'
 
+import { MenuUsuario } from '../../sesion/MenuUsuario'
 import { enlace, PANTALLAS_ADMIN, type Pantalla } from '../pantallas'
 import estilos from './EstructuraAdmin.module.css'
 
@@ -46,6 +47,14 @@ export function EstructuraAdmin() {
             </div>
           ))}
         </nav>
+        <div className={estilos.usuario}>
+          <MenuUsuario
+            enlaces={[
+              { a: '/caja', texto: 'Caja' },
+              { a: '/', texto: 'Tienda' },
+            ]}
+          />
+        </div>
       </aside>
       <main id="contenido" className={estilos.contenido} tabIndex={-1}>
         <Outlet />
