@@ -1,0 +1,56 @@
+/* Tienda Búho · estilos compartidos de los mockups.
+   Los colores de la marca van en las variables --marca y --acento:
+   cuando el cliente envíe su paleta, se cambian aquí y se actualizan todas las pantallas. */
+:root {
+  --marca: #1f1e1b;        /* botones principales y logo (provisional) */
+  --marca-texto: #ffffff;  /* texto sobre --marca */
+  --acento: #8a6a3d;       /* precios con descuento, destacados (provisional) */
+  --acento-suave: #f3ece2;
+  --fondo: #f6f4ef;
+  --superficie: #ffffff;
+  --tinta: #1f1e1b;
+  --tinta-2: #5e5a53;
+  --linea: #e3dfd7;
+  --ok: #2f6b45;      --ok-bg: #e3f0e7;
+  --espera: #7a5200;  --espera-bg: #fbefd6;
+  --error: #a1362b;   --error-bg: #f8e3e0;
+  --info: #2c5282;    --info-bg: #e3ecf8;
+  --cerrado: #5f5b55; --cerrado-bg: #ebe8e3;
+  --radio: 10px;
+}
+* { box-sizing: border-box; }
+body { margin: 0; font-family: 'Inter', system-ui, sans-serif; color: var(--tinta); background: var(--fondo); }
+h1, h2, h3, p { margin: 0; }
+a { color: inherit; }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 18px; border-radius: var(--radio); border: 1px solid var(--marca); background: var(--marca); color: var(--marca-texto); font: 600 15px 'Inter', sans-serif; text-decoration: none; cursor: pointer; }
+.btn-sec { background: var(--superficie); color: var(--tinta); border-color: var(--linea); }
+.btn-grande { min-height: 56px; font-size: 17px; }
+.chip { display: inline-flex; align-items: center; height: 24px; padding: 0 10px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.chip-ok { background: var(--ok-bg); color: var(--ok); }
+.chip-espera { background: var(--espera-bg); color: var(--espera); }
+.chip-error { background: var(--error-bg); color: var(--error); }
+.chip-info { background: var(--info-bg); color: var(--info); }
+.chip-cerrado { background: var(--cerrado-bg); color: var(--cerrado); }
+.card { background: var(--superficie); border: 1px solid var(--linea); border-radius: 14px; }
+.campo { display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 600; color: var(--tinta-2); }
+.campo input, .campo select { height: 44px; padding: 0 12px; border: 1px solid var(--linea); border-radius: var(--radio); background: var(--superficie); font: 400 15px 'Inter', sans-serif; color: var(--tinta); }
+.foto { background: #e9e5de; color: var(--tinta-2); display: flex; align-items: center; justify-content: center; font-size: 12px; border-radius: 12px; }
+.muted { color: var(--tinta-2); }
+.precio-antes { color: var(--tinta-2); text-decoration: line-through; font-weight: 400; }
+.precio-desc { color: var(--acento); }
+.falta-api { display: flex; gap: 8px; align-items: flex-start; padding: 10px 12px; border-radius: var(--radio); background: var(--espera-bg); color: var(--espera); font-size: 12.5px; line-height: 1.4; }
+.t { width: 100%; border-collapse: separate; border-spacing: 0; overflow: clip; font-size: 14px; }
+.t th { text-align: left; font-size: 12px; font-weight: 600; color: var(--tinta-2); padding: 10px 12px; border-bottom: 1px solid var(--linea); }
+.t td { padding: 12px; border-bottom: 1px solid var(--linea); vertical-align: middle; }
+.t tbody tr:last-child td { border-bottom: none; }
+.num, .t th.num { text-align: right; font-variant-numeric: tabular-nums; }
+/* Administración y caja: barra lateral */
+.app { display: flex; flex-wrap: wrap; min-height: 100vh; }
+.lateral { flex: 1 1 232px; max-width: 260px; background: var(--superficie); border-right: 1px solid var(--linea); padding: 20px 14px; display: flex; flex-direction: column; gap: 4px; }
+.lateral a { display: flex; align-items: center; gap: 10px; min-height: 34px; padding: 0 12px; border-radius: 8px; text-decoration: none; font-size: 14px; color: var(--tinta-2); }
+.lateral a.activo { background: var(--fondo); color: var(--tinta); font-weight: 600; }
+.lateral .grupo { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--tinta-2); padding: 10px 12px 4px; }
+.contenido { flex: 999 1 560px; min-width: 0; padding: 28px 32px; display: flex; flex-direction: column; gap: 20px; }
+.logo { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 18px; padding: 4px 12px 16px; }
+.logo-marca { width: 32px; height: 32px; border-radius: 8px; background: var(--marca); color: var(--marca-texto); display: flex; align-items: center; justify-content: center; font-size: 14px; }
+@media (max-width: 760px) { .lateral { max-width: none; flex-direction: row; flex-wrap: wrap; border-right: none; border-bottom: 1px solid var(--linea); } .contenido { padding: 20px; } }

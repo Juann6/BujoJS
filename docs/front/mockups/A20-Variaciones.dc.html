@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>A20 Crear variaciones en bloque</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="./buho.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.api{margin-left:auto;font-size:10px;font-weight:700;color:var(--espera);background:var(--espera-bg);border-radius:4px;padding:1px 5px}
+.op{display:inline-flex;align-items:center;gap:8px;height:40px;padding:0 14px;border-radius:999px;border:1px solid var(--linea);background:var(--superficie);font:500 14px 'Inter',sans-serif;color:var(--tinta)}
+.op.on{border:2px solid var(--marca);font-weight:600}
+.op i{width:16px;height:16px;border-radius:50%;border:1px solid rgba(0,0,0,.15);display:inline-block}
+.t input{width:64px;height:36px;border:1px solid var(--linea);border-radius:8px;text-align:right;padding:0 8px;font:500 14px 'Inter',sans-serif}
+.ya{font-size:12px;color:var(--cerrado);background:var(--cerrado-bg);border-radius:6px;padding:4px 8px;white-space:nowrap}
+</style>
+</helmet>
+<div class="app">
+  <nav class="lateral" aria-label="Administración">
+    <div class="logo"><span class="logo-marca">B</span>Búho</div>
+    <a href="A1-Inicio.dc.html">Inicio</a>
+    <div class="grupo">Catálogo</div>
+    <a class="activo" href="A3-Producto.dc.html">Productos</a><a href="#">Descuentos</a><a href="#">Categorías, colores y tallas</a>
+    <div class="grupo">Operación</div>
+    <a href="A7-Inventario.dc.html">Inventario</a><a href="A9-Compra.dc.html">Compras</a><a href="#">Proveedores</a><a href="A22-Etiquetas.dc.html">Etiquetas</a>
+    <div class="grupo">Ventas</div>
+    <a href="#">Ventas y pedidos</a><a href="#">Pagos</a><a href="#">Devoluciones</a><a href="#">Turnos de caja</a>
+    <div class="grupo">Finanzas</div>
+    <a href="#">Gastos<span class="api">API</span></a><a href="#">Flujo de caja<span class="api">API</span></a><a href="A16-Resultados.dc.html">Estado de resultados</a><a href="#">Reportes</a>
+    <div class="grupo">Ajustes</div>
+    <a href="#">Usuarios<span class="api">API</span></a><a href="#">Configuración<span class="api">API</span></a>
+  </nav>
+  <main class="contenido">
+    <div style="display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between">
+      <div><a href="A3-Producto.dc.html" class="muted" style="font-size: 13px">← Buzo Flor</a><h1 style="font-size: 24px; margin-top: 4px">Crear variaciones en bloque</h1></div>
+    </div>
+    <div style="display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start">
+      <section class="card" style="flex: 999 1 560px; min-width: 0; padding: 20px; display: flex; flex-direction: column; gap: 18px">
+        <div style="display: flex; flex-direction: column; gap: 10px">
+          <h2 style="font-size: 15px">1. Colores</h2>
+          <div style="display: flex; flex-wrap: wrap; gap: 8px"><button type="button" class="op on"><i style="background: #d8c7a6"></i>Beige</button><button type="button" class="op on"><i style="background: #222"></i>Negro</button><button type="button" class="op on"><i style="background: #5f7558"></i>Verde</button><button type="button" class="op"><i style="background: #9b2f2f"></i>Vino</button><button type="button" class="op">+ Nuevo color</button></div>
+        </div>
+        <div style="display: flex; flex-direction: column; gap: 10px">
+          <h2 style="font-size: 15px">2. Tallas</h2>
+          <div style="display: flex; flex-wrap: wrap; gap: 8px"><button type="button" class="op on">S</button><button type="button" class="op on">M</button><button type="button" class="op on">L</button><button type="button" class="op on">XL</button><button type="button" class="op">Única</button></div>
+        </div>
+        <div style="display: flex; flex-direction: column; gap: 10px">
+          <h2 style="font-size: 15px">3. Stock inicial de cada combinación</h2>
+          <div style="overflow-x: auto">
+            <table class="t" style="min-width: 520px">
+              <thead><tr><th scope="col" style="width: 24%">Color</th><th scope="col" style="width: 19%" class="num">S</th><th scope="col" style="width: 19%" class="num">M</th><th scope="col" style="width: 19%" class="num">L</th><th scope="col" style="width: 19%" class="num">XL</th></tr></thead>
+              <tbody>
+                <tr><th scope="row" style="font-weight: 600">Beige</th><td class="num"><span class="ya">Ya existe</span></td><td class="num"><span class="ya">Ya existe</span></td><td class="num"><input type="text" value="3" aria-label="Beige L"></td><td class="num"><input type="text" value="2" aria-label="Beige XL"></td></tr>
+                <tr><th scope="row" style="font-weight: 600">Negro</th><td class="num"><input type="text" value="2" aria-label="Negro S"></td><td class="num"><input type="text" value="4" aria-label="Negro M"></td><td class="num"><span class="ya">Ya existe</span></td><td class="num"><input type="text" value="2" aria-label="Negro XL"></td></tr>
+                <tr><th scope="row" style="font-weight: 600">Verde</th><td class="num"><input type="text" value="1" aria-label="Verde S"></td><td class="num"><input type="text" value="3" aria-label="Verde M"></td><td class="num"><input type="text" value="3" aria-label="Verde L"></td><td class="num"><input type="text" value="0" aria-label="Verde XL"></td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="muted" style="font-size: 13px">Deja 0 si todavía no tienes unidades; luego entran con una compra.</p>
+        </div>
+      </section>
+      <aside class="card" style="flex: 1 1 320px; min-width: 0; padding: 20px; display: flex; flex-direction: column; gap: 14px">
+        <h2 style="font-size: 16px">4. Costo y ganancia para todas</h2>
+        <label class="campo">Costo unitario<input type="text" value="$48.000"></label>
+        <label class="campo">Porcentaje de ganancia<input type="text" value="60 %"></label>
+        <div style="display: flex; justify-content: space-between; font-size: 14px"><span class="muted">Precio resultante</span><strong>$120.000 · sin IVA</strong></div>
+        <div style="padding: 14px; border-radius: 10px; background: var(--fondo); font-size: 14px; line-height: 1.5">Se crearán <strong>9 variaciones</strong> con 20 unidades en total. Las 3 que ya existen no se tocan. Los SKU se asignan solos.</div>
+        <label style="display: flex; gap: 10px; align-items: center; font-size: 14px"><input type="checkbox" checked style="width: 20px; height: 20px; accent-color: var(--marca)">Imprimir etiquetas al terminar</label>
+        <button type="button" class="btn btn-grande" style="width: 100%">Crear 9 variaciones</button>
+        <div class="falta-api"><strong style="flex-shrink: 0">API</strong><span>Falta la ruta que genera las combinaciones en una sola transacción (etapa 7.1).</span></div>
+      </aside>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,116 @@
+.buscador {
+  display: flex;
+  gap: 8px;
+}
+
+.buscador input {
+  flex: 1;
+  min-width: 0;
+  min-height: var(--tactil);
+  padding: 0 12px;
+  border: 1px solid var(--linea);
+  border-radius: var(--radio);
+  background: var(--superficie);
+  font-size: 16px;
+}
+
+.activos {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.chip-activo {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--marca);
+  background: var(--marca);
+  color: var(--marca-texto);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.filtros {
+  background: var(--superficie);
+  border: 1px solid var(--linea);
+  border-radius: var(--radio-tarjeta);
+}
+
+.filtros summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--tactil);
+  padding: 0 16px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.panel {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr));
+  gap: 14px;
+  padding: 4px 16px 16px;
+}
+
+.rango {
+  grid-column: 1 / -1;
+}
+
+.rango fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.rango legend {
+  padding: 0;
+  margin-bottom: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--tinta-2);
+}
+
+.rango-campos {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.rango-campos label {
+  flex: 1 1 100px;
+  min-width: 0;
+}
+
+.rango-campos input {
+  width: 100%;
+  min-height: var(--tactil);
+  padding: 0 12px;
+  border: 1px solid var(--linea);
+  border-radius: var(--radio);
+  background: var(--superficie);
+  font-size: 16px;
+}
+
+.casilla {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: var(--tactil);
+  font-weight: 500;
+}
+
+.casilla input {
+  width: 20px;
+  height: 20px;
+}

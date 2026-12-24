@@ -1,0 +1,59 @@
+.campo {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.etiqueta {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--tinta-2);
+}
+
+.control {
+  min-height: var(--tactil);
+  padding: 0 12px;
+  border: 1px solid var(--linea);
+  border-radius: var(--radio);
+  background: var(--superficie);
+  font-size: 15px;
+  width: 100%;
+}
+
+.control[aria-invalid='true'] {
+  border-color: var(--error);
+}
+
+.ayuda {
+  font-size: 12.5px;
+  color: var(--tinta-2);
+}
+
+.error {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--error);
+}
+
+.area {
+  min-height: 96px;
+  padding: 10px 12px;
+  resize: vertical;
+}
+
+.casilla {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.casilla input {
+  width: 20px;
+  height: 20px;
+  margin: 1px 0 0;
+  flex: none;
+}
+
+.casilla label {
+  font-weight: 600;
+}

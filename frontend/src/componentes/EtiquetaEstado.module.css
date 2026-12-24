@@ -1,0 +1,35 @@
+.etiqueta {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.ok {
+  background: var(--ok-bg);
+  color: var(--ok);
+}
+
+.espera {
+  background: var(--espera-bg);
+  color: var(--espera);
+}
+
+.error {
+  background: var(--error-bg);
+  color: var(--error);
+}
+
+.info {
+  background: var(--info-bg);
+  color: var(--info);
+}
+
+.cerrado {
+  background: var(--cerrado-bg);
+  color: var(--cerrado);
+}

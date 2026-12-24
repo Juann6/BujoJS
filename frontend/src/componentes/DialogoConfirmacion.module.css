@@ -1,0 +1,34 @@
+.dialogo {
+  width: min(440px, calc(100vw - 32px));
+  border: none;
+  border-radius: var(--radio-tarjeta);
+  padding: 22px;
+  background: var(--superficie);
+  color: var(--tinta);
+  box-shadow: 0 20px 50px rgb(0 0 0 / 18%);
+}
+
+.dialogo[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.dialogo::backdrop {
+  background: rgb(31 30 27 / 45%);
+}
+
+.titulo {
+  font-size: 18px;
+}
+
+.cuerpo {
+  color: var(--tinta-2);
+}
+
+.acciones {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+}

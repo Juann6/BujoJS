@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>C3 Cobro</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="./buho.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.metodo{display:flex;flex-direction:column;align-items:flex-start;gap:6px;padding:16px;min-height:88px;border:1px solid var(--linea);border-radius:12px;background:var(--superficie);font:600 15px 'Inter',sans-serif;color:var(--tinta);text-align:left}
+.metodo.on{border:2px solid var(--marca)}
+.metodo span{font-weight:400;font-size:12.5px;color:var(--tinta-2)}
+.fila{display:flex;justify-content:space-between;font-size:15px}
+</style>
+</helmet>
+<div style="min-height: 100vh; background: var(--fondo); display: flex; flex-direction: column">
+  <header style="display: flex; align-items: center; gap: 12px; padding: 12px 24px; background: var(--superficie); border-bottom: 1px solid var(--linea)">
+    <a href="C2-Venta.dc.html" class="btn btn-sec">← Volver a la venta</a>
+    <h1 style="font-size: 18px">Cobrar venta N.º 2318</h1>
+  </header>
+  <div style="flex: 1; display: flex; flex-wrap: wrap; gap: 24px; padding: 24px; align-items: flex-start; max-width: 1200px; width: 100%; margin: 0 auto">
+    <section style="flex: 999 1 520px; min-width: 0; display: flex; flex-direction: column; gap: 18px">
+      <div class="card" style="padding: 22px; display: flex; flex-wrap: wrap; gap: 24px; justify-content: space-between">
+        <div><span class="muted" style="font-size: 13px">Total</span><div style="font-size: 32px; font-weight: 700">$306.000</div></div>
+        <div><span class="muted" style="font-size: 13px">Pagado</span><div style="font-size: 32px; font-weight: 700; color: var(--ok)">$106.000</div></div>
+        <div><span class="muted" style="font-size: 13px">Falta</span><div style="font-size: 32px; font-weight: 700">$200.000</div></div>
+      </div>
+      <h2 style="font-size: 15px">¿Cómo paga el resto?</h2>
+      <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px">
+        <button type="button" class="metodo on">Efectivo<span>Calcula el cambio</span></button>
+        <button type="button" class="metodo">Tarjeta<span>Datáfono</span></button>
+        <button type="button" class="metodo">Transferencia<span>Nequi, Daviplata o banco</span></button>
+        <button type="button" class="metodo">Saldo a favor<span>Con el código del vale</span></button>
+      </div>
+      <div class="card" style="padding: 20px; display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-end">
+        <label class="campo" style="flex: 1 1 200px">Monto de este pago<input type="text" value="$200.000"></label>
+        <label class="campo" style="flex: 1 1 200px">Efectivo recibido<input type="text" value="$250.000"></label>
+        <div style="flex: 1 1 200px; display: flex; flex-direction: column; gap: 6px"><span class="muted" style="font-size: 13px; font-weight: 600">Cambio para el cliente</span><span style="font-size: 28px; font-weight: 700">$50.000</span></div>
+      </div>
+      <button type="button" class="btn btn-grande" style="width: 100%">Registrar pago y terminar la venta</button>
+      <div class="falta-api"><strong style="flex-shrink: 0">API</strong><span>Hoy Nequi y Daviplata entran como Transferencia, y no existen QR ni Llave. Falta separarlos para cuadrar la caja por método.</span></div>
+    </section>
+    <aside class="card" style="flex: 1 1 320px; max-width: 400px; padding: 20px; display: flex; flex-direction: column; gap: 12px">
+      <h2 style="font-size: 15px">Pagos de esta venta</h2>
+      <div style="display: flex; justify-content: space-between; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--linea)"><div><strong style="font-size: 14px">Tarjeta</strong><br><span class="muted" style="font-size: 12.5px">3:05 p. m.</span></div><div style="display: flex; gap: 10px; align-items: center"><span class="chip chip-ok">Confirmado</span><strong>$106.000</strong></div></div>
+      <p class="muted" style="font-size: 13px; line-height: 1.45">Al llegar a $0, la venta queda Pagada, el stock baja y se abre el recibo para imprimir o enviar.</p>
+    </aside>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

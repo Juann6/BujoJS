@@ -1,0 +1,100 @@
+.distribucion {
+  display: grid;
+  gap: 18px;
+  align-items: start;
+}
+
+.lineas {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.linea {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr) auto;
+  gap: 12px;
+  padding: 12px;
+  background: var(--superficie);
+  border: 1px solid var(--linea);
+  border-radius: var(--radio-tarjeta);
+}
+
+.miniatura {
+  width: 76px;
+  border-radius: 8px;
+}
+
+.info {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  font-size: 14px;
+}
+
+.nombre {
+  font-weight: 600;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.acciones {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.quitar {
+  width: var(--tactil);
+  height: var(--tactil);
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: var(--radio);
+  background: none;
+  color: var(--tinta-2);
+  cursor: pointer;
+}
+
+.quitar:hover {
+  background: var(--error-bg);
+  color: var(--error);
+}
+
+.subtotal {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.problema {
+  color: var(--error);
+  font-weight: 600;
+  font-size: 13.5px;
+}
+
+@media (min-width: 860px) {
+  .distribucion {
+    grid-template-columns: minmax(0, 1fr) 340px;
+  }
+}
+
+@media (max-width: 400px) {
+  .linea {
+    grid-template-columns: 64px minmax(0, 1fr);
+  }
+
+  .miniatura {
+    width: 64px;
+  }
+
+  .subtotal {
+    grid-column: 2;
+  }
+}

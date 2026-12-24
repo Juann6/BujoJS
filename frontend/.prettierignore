@@ -1,0 +1,7 @@
+dist
+coverage
+node_modules
+src/api/esquema.d.ts
+playwright-report
+test-results
+package-lock.json

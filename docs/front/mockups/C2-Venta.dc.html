@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>C2 Venta en caja</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="./buho.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.barra a,.barra button{font-size:14px}
+.res{display:flex;align-items:center;gap:14px;padding:12px 16px;border-bottom:1px solid var(--linea)}
+.res:last-child{border-bottom:none}
+.linea{display:flex;gap:12px;align-items:center;padding:12px 0;border-bottom:1px solid var(--linea);font-size:14px}
+.cant{display:flex;align-items:center;border:1px solid var(--linea);border-radius:8px;height:36px}
+.cant button{width:36px;height:36px;border:none;background:none;font-size:17px}
+.fila{display:flex;justify-content:space-between;font-size:14px}
+</style>
+</helmet>
+<div style="min-height: 100vh; background: var(--fondo); display: flex; flex-direction: column">
+  <header class="barra" style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px 24px; background: var(--superficie); border-bottom: 1px solid var(--linea)">
+    <div class="logo" style="padding: 0"><span class="logo-marca">B</span>Caja</div>
+    <span class="chip chip-info">Turno abierto desde 9:02 a. m.</span>
+    <span class="muted" style="font-size: 14px">Vendedor: [Nombre]</span>
+    <div style="flex: 1"></div>
+    <a class="btn btn-sec" href="#">Pedidos por despachar <span class="chip chip-espera" style="margin-left: 4px">3</span></a>
+    <a class="btn btn-sec" href="C6-Devolucion.dc.html">Devolución o cambio</a>
+    <a class="btn btn-sec" href="#">Entradas y retiros</a>
+    <a class="btn btn-sec" href="C8-Cierre.dc.html">Cerrar caja</a>
+  </header>
+  <div style="flex: 1; display: flex; flex-wrap: wrap; gap: 24px; padding: 24px; align-items: flex-start">
+    <section style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 16px">
+      <label class="campo" style="position: relative">Buscar o escanear<input type="search" value="buzo" placeholder="Escanea el código o escribe nombre o SKU" style="height: 56px; font-size: 17px; padding-left: 48px" autofocus><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#5e5a53" stroke-width="2" aria-hidden="true" style="position: absolute; left: 16px; top: 42px"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg></label>
+      <div class="card">
+        <div class="res">
+          <div class="foto" data-picture-slot style="width: 48px; height: 60px; flex-shrink: 0; font-size: 10px">Foto</div>
+          <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px"><strong style="font-size: 15px">Buzo Flor · Beige · M</strong><span class="muted" style="font-size: 13px">SKU BHO001-BE-M · 2 disponibles</span></div>
+          <div style="text-align: right; display: flex; flex-direction: column; gap: 2px"><strong>$96.000</strong><span class="precio-antes" style="font-size: 12px">$120.000</span></div>
+          <button type="button" class="btn">Agregar</button>
+        </div>
+        <div class="res">
+          <div class="foto" data-picture-slot style="width: 48px; height: 60px; flex-shrink: 0; font-size: 10px">Foto</div>
+          <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px"><strong style="font-size: 15px">Buzo Flor · Negro · L</strong><span class="muted" style="font-size: 13px">SKU BHO001-NE-L · 5 disponibles</span></div>
+          <div style="text-align: right"><strong>$96.000</strong></div>
+          <button type="button" class="btn">Agregar</button>
+        </div>
+        <div class="res">
+          <div class="foto" data-picture-slot style="width: 48px; height: 60px; flex-shrink: 0; font-size: 10px">Foto</div>
+          <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px"><strong style="font-size: 15px">Buzo rayas cuello redondo · Azul · S</strong><span class="muted" style="font-size: 13px">SKU BHO040-AZ-S · 0 disponibles (1 apartada en línea)</span></div>
+          <div style="text-align: right"><strong class="muted">$150.000</strong></div>
+          <button type="button" class="btn btn-sec" disabled style="opacity: .55">Agotado</button>
+        </div>
+      </div>
+      <div class="falta-api"><strong style="flex-shrink: 0">API</strong><span>Faltan el descuento manual en caja (con límite para vendedores) y marcar si la venta llegó por Instagram, WhatsApp o una feria.</span></div>
+    </section>
+    <aside class="card" style="flex: 1 1 380px; max-width: 460px; padding: 20px; display: flex; flex-direction: column; gap: 14px; position: sticky; top: 24px">
+      <div style="display: flex; justify-content: space-between; align-items: center"><h1 style="font-size: 18px">Venta actual</h1><span class="chip chip-espera">Abierta</span></div>
+      <label class="campo">Cliente (opcional)<input type="text" placeholder="Nombre, celular o correo"></label>
+      <div>
+        <div class="linea"><div style="flex: 1; min-width: 0"><strong>Buzo Flor</strong><br><span class="muted" style="font-size: 13px">Beige · M · −20 %</span></div><div class="cant"><button type="button" aria-label="Menos">−</button><span style="width: 22px; text-align: center; font-weight: 600">1</span><button type="button" aria-label="Más">+</button></div><span style="width: 84px; text-align: right; font-weight: 600">$96.000</span></div>
+        <div class="linea"><div style="flex: 1; min-width: 0"><strong>Chaqueta Zay Animal Print</strong><br><span class="muted" style="font-size: 13px">Animal print · L</span></div><div class="cant"><button type="button" aria-label="Menos">−</button><span style="width: 22px; text-align: center; font-weight: 600">1</span><button type="button" aria-label="Más">+</button></div><span style="width: 84px; text-align: right; font-weight: 600">$210.000</span></div>
+      </div>
+      <div class="fila"><span class="muted">Productos (2) a precio normal</span><span>$330.000</span></div>
+      <div class="fila"><span class="muted">Descuentos aplicados</span><span class="precio-desc">−$24.000</span></div>
+      <div class="fila" style="font-size: 22px; font-weight: 700; padding-top: 12px; border-top: 1px solid var(--linea)"><span>Total</span><span>$306.000</span></div>
+      <a class="btn btn-grande" href="C3-Cobro.dc.html" style="width: 100%">Cobrar $306.000</a>
+      <button type="button" class="btn btn-sec" style="width: 100%">Cancelar venta</button>
+    </aside>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

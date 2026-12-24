@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>A21 Recibir compra con lector</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="./buho.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.api{margin-left:auto;font-size:10px;font-weight:700;color:var(--espera);background:var(--espera-bg);border-radius:4px;padding:1px 5px}
+.t input{width:72px;height:36px;border:1px solid var(--linea);border-radius:8px;text-align:right;padding:0 8px;font:500 14px 'Inter',sans-serif}
+</style>
+</helmet>
+<div class="app">
+  <nav class="lateral" aria-label="Administración">
+    <div class="logo"><span class="logo-marca">B</span>Búho</div>
+    <a href="A1-Inicio.dc.html">Inicio</a>
+    <div class="grupo">Catálogo</div>
+    <a href="A3-Producto.dc.html">Productos</a><a href="#">Descuentos</a><a href="#">Categorías, colores y tallas</a>
+    <div class="grupo">Operación</div>
+    <a href="A7-Inventario.dc.html">Inventario</a><a class="activo" href="A9-Compra.dc.html">Compras</a><a href="#">Proveedores</a><a href="A22-Etiquetas.dc.html">Etiquetas</a>
+    <div class="grupo">Ventas</div>
+    <a href="#">Ventas y pedidos</a><a href="#">Pagos</a><a href="#">Devoluciones</a><a href="#">Turnos de caja</a>
+    <div class="grupo">Finanzas</div>
+    <a href="#">Gastos<span class="api">API</span></a><a href="#">Flujo de caja<span class="api">API</span></a><a href="A16-Resultados.dc.html">Estado de resultados</a><a href="#">Reportes</a>
+    <div class="grupo">Ajustes</div>
+    <a href="#">Usuarios<span class="api">API</span></a><a href="#">Configuración<span class="api">API</span></a>
+  </nav>
+  <main class="contenido">
+    <div style="display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between">
+      <div><a href="A9-Compra.dc.html" class="muted" style="font-size: 13px">← Compras</a><div style="display: flex; gap: 10px; align-items: center; margin-top: 4px"><h1 style="font-size: 24px">Compra N.º 59 · ZAY</h1><span class="chip chip-espera">Borrador</span></div></div>
+      <div style="display: flex; gap: 8px; flex-wrap: wrap"><button type="button" class="btn btn-sec">Guardar borrador</button><button type="button" class="btn">Recibir 12 unidades</button></div>
+    </div>
+    <div style="display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start">
+      <section style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 14px">
+        <div class="card" style="padding: 20px; display: flex; flex-direction: column; gap: 12px; border: 2px solid var(--marca)">
+          <div style="display: flex; align-items: center; gap: 10px"><span style="width: 10px; height: 10px; border-radius: 50%; background: var(--ok)" aria-hidden="true"></span><strong style="font-size: 15px">Listo para escanear</strong><span class="muted" style="font-size: 13px">Cada lectura suma una unidad</span></div>
+          <label class="campo"><span style="position: absolute; left: -9999px">Código</span><input type="text" placeholder="Escanea el código de la prenda o escríbelo" style="height: 60px; font-size: 18px"></label>
+        </div>
+        <div style="display: flex; flex-wrap: wrap; gap: 12px">
+          <div class="card" style="flex: 1 1 260px; padding: 16px; display: flex; gap: 12px; align-items: center; background: var(--ok-bg); border-color: var(--ok-bg)">
+            <span style="font-size: 26px; font-weight: 700; color: var(--ok)">+1</span>
+            <div><strong>Buzo Flor · Negro · M</strong><br><span style="font-size: 13px; color: var(--ok)">Ahora van 4 en esta compra</span></div>
+          </div>
+          <div class="card" style="flex: 1 1 260px; padding: 16px; display: flex; flex-direction: column; gap: 8px; background: var(--error-bg); border-color: var(--error-bg)">
+            <div style="font-size: 14px; color: var(--error)"><strong>Código no encontrado:</strong> 7701234567890</div>
+            <div style="display: flex; gap: 8px"><a class="btn btn-sec" href="A3-Producto.dc.html" style="min-height: 36px; font-size: 13px">Crear producto con este código</a><button type="button" class="btn btn-sec" style="min-height: 36px; font-size: 13px">Ignorar</button></div>
+          </div>
+        </div>
+        <div class="card" style="padding: 8px 20px 12px">
+          <div style="overflow-x: auto">
+            <table class="t" style="min-width: 560px">
+              <thead><tr><th scope="col" style="width: 46%">Variación</th><th scope="col" style="width: 16%" class="num">Cantidad</th><th scope="col" style="width: 19%" class="num">Costo unitario</th><th scope="col" style="width: 19%" class="num">Subtotal</th></tr></thead>
+              <tbody>
+                <tr style="background: var(--ok-bg)"><td><strong>Buzo Flor · Negro · M</strong></td><td class="num"><input type="text" value="4" aria-label="Cantidad Negro M"></td><td class="num">$52.000</td><td class="num">$208.000</td></tr>
+                <tr><td>Buzo Flor · Beige · S</td><td class="num"><input type="text" value="3" aria-label="Cantidad Beige S"></td><td class="num">$48.000</td><td class="num">$144.000</td></tr>
+                <tr><td>Chaqueta Zay varias · M</td><td class="num"><input type="text" value="5" aria-label="Cantidad Zay varias M"></td><td class="num">$97.000</td><td class="num">$485.000</td></tr>
+              </tbody>
+              <tfoot><tr><th scope="row" style="text-align: left; padding: 14px 12px">12 unidades</th><td><br></td><td><br></td><td class="num" style="font-size: 18px; font-weight: 700; padding: 14px 12px">$837.000</td></tr></tfoot>
+            </table>
+          </div>
+        </div>
+      </section>
+      <aside class="card" style="flex: 1 1 300px; min-width: 0; padding: 20px; display: flex; flex-direction: column; gap: 12px">
+        <h2 style="font-size: 16px">Al recibir</h2>
+        <p class="muted" style="font-size: 14px; line-height: 1.5">Suben las 12 unidades al inventario, se recalcula el costo promedio y puedes imprimir una etiqueta por cada prenda.</p>
+        <label style="display: flex; gap: 10px; align-items: center; font-size: 14px"><input type="checkbox" checked style="width: 20px; height: 20px; accent-color: var(--marca)">Imprimir 12 etiquetas al recibir</label>
+        <p class="muted" style="font-size: 13px; line-height: 1.45">El costo de cada línea toma el último costo de compra de esa prenda; puedes cambiarlo antes de recibir.</p>
+        <div class="falta-api"><strong style="flex-shrink: 0">API</strong><span>Faltan la búsqueda exacta por código y la ruta que suma una unidad por lectura (etapa 7.3).</span></div>
+      </aside>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

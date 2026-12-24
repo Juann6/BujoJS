@@ -17,6 +17,7 @@ from productos.models import (
 )
 from productos.models.configuracion import unidad_redondeo_actual
 from productos.models.variacion import es_opcion_unica
+from productos.api.permisos import es_administrador
 
 from .base import ValidarModeloMixin, montos_a_texto
 
@@ -162,11 +163,14 @@ class VariacionAdminSerializer(ValidarModeloMixin, serializers.ModelSerializer):
     disponibles = serializers.SerializerMethodField()
     costo_venta_unitario = serializers.DecimalField(max_digits=12, decimal_places=2, read_only=True)
     desglose = serializers.SerializerMethodField()
+    producto_nombre = serializers.CharField(source='producto.nombre', read_only=True)
+    color_nombre = serializers.CharField(source='color.nombre', read_only=True)
+    talla_nombre = serializers.CharField(source='talla.nombre', read_only=True)
 
     class Meta:
         model = Variacion
         fields = [
-            'id', 'producto', 'color', 'talla', 'sku', 'codigo_barras', 'stock', 'disponibles',
+            'id', 'producto', 'producto_nombre', 'color', 'color_nombre', 'talla', 'talla_nombre', 'sku', 'codigo_barras', 'stock', 'disponibles',
             'precio_compra', 'costo_fijo_unitario', 'costo_promedio', 'costo_venta_unitario',
             'porcentaje_ganancia', 'aplica_iva', 'iva_porcentaje', 'descuento_aplicado',
             'precio_venta_sin_iva', 'precio_antes_descuento', 'precio_final', 'margen_real_porcentaje',
@@ -238,11 +242,26 @@ class ProductoListaSerializer(serializers.ModelSerializer):
     tiene_opciones = serializers.SerializerMethodField(
         help_text="Falso si todas las variaciones son color Única y talla Única: el front oculta los selectores",
     )
+    # Solo los recibe el administrador: el público solo ve productos activos y no decide el IVA.
+    activo = serializers.BooleanField(read_only=True, required=False,
+                                     help_text="Solo llega a administradores (el esquema lo marca obligatorio por ser de solo lectura).")
+    aplica_iva = serializers.BooleanField(read_only=True, required=False,
+                                         help_text="Solo llega a administradores (el esquema lo marca obligatorio por ser de solo lectura).")
+
+    CAMPOS_ADMIN = ('activo', 'aplica_iva')
 
     class Meta:
         model = Producto
         fields = ['id', 'nombre', 'categoria', 'precio_desde', 'disponible', 'es_nuevo',
-                  'es_destacado', 'tiene_opciones', 'imagen_principal']
+                  'es_destacado', 'tiene_opciones', 'imagen_principal', 'activo', 'aplica_iva']
+
+    def to_representation(self, obj):
+        datos = super().to_representation(obj)
+        peticion = self.context.get('request')
+        if not es_administrador(getattr(peticion, 'user', None)):
+            for campo in self.CAMPOS_ADMIN:
+                datos.pop(campo, None)
+        return datos
 
     def get_tiene_opciones(self, obj) -> bool:
         return any(

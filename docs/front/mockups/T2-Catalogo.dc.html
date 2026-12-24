@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>T2 Catálogo</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="./buho.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+main>*{flex-shrink:0}
+.filtro{display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 14px;border-radius:999px;border:1px solid var(--linea);background:var(--superficie);font:500 13px 'Inter',sans-serif;color:var(--tinta);white-space:nowrap}
+.filtro.on{background:var(--marca);border-color:var(--marca);color:var(--marca-texto)}
+.prod{display:flex;flex-direction:column;gap:5px;text-decoration:none;color:var(--tinta)}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; background: var(--fondo); display: flex; flex-direction: column; overflow: hidden">
+  <header style="display: flex; align-items: center; gap: 8px; padding: 14px 12px; background: var(--superficie); border-bottom: 1px solid var(--linea)">
+    <a href="Main.dc.html" aria-label="Volver" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></a>
+    <label class="campo" style="flex: 1"><span style="position: absolute; left: -9999px">Buscar</span><input type="search" value="" placeholder="Buscar en Ropa"></label>
+    <a href="T4-Carrito.dc.html" aria-label="Carrito, 2 productos" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M5 8h14l-1.2 11H6.2z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/></svg></a>
+  </header>
+  <main style="flex: 1; overflow: auto; padding: 16px; display: flex; flex-direction: column; gap: 14px">
+    <div style="display: flex; justify-content: space-between; align-items: baseline">
+      <h1 style="font-size: 22px">Ropa</h1>
+      <span class="muted" style="font-size: 13px">24 productos</span>
+    </div>
+    <div style="display: flex; gap: 8px; overflow-x: auto; padding-bottom: 2px">
+      <button type="button" class="filtro on">Talla: M ✕</button>
+      <button type="button" class="filtro">Color</button>
+      <button type="button" class="filtro">Precio</button>
+      <button type="button" class="filtro">Solo disponibles</button>
+    </div>
+    <div style="display: flex; justify-content: space-between; align-items: center; font-size: 13px">
+      <span class="muted">Ordenar por</span>
+      <select aria-label="Ordenar por" style="height: 36px; border: 1px solid var(--linea); border-radius: 8px; padding: 0 10px; font: 500 13px 'Inter', sans-serif; background: var(--superficie)"><option>Menor precio</option><option>Mayor precio</option><option>Más nuevos</option></select>
+    </div>
+    <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 14px">
+      <a class="prod" href="T3-Producto.dc.html">
+        <div class="foto" data-picture-slot style="width: 100%; aspect-ratio: 3 / 4">Foto</div>
+        <span style="font-size: 14px; font-weight: 500">Buzo Flor</span>
+        <span style="font-size: 15px; font-weight: 700"><span class="precio-desc">$96.000</span> <span class="precio-antes" style="font-size: 13px">$120.000</span></span>
+      </a>
+      <a class="prod" href="T3-Producto.dc.html">
+        <div class="foto" data-picture-slot style="width: 100%; aspect-ratio: 3 / 4">Foto</div>
+        <span style="font-size: 14px; font-weight: 500">Buzo rayas cuello redondo</span>
+        <span style="font-size: 15px; font-weight: 700">$150.000</span>
+      </a>
+      <a class="prod" href="T3-Producto.dc.html">
+        <div class="foto" data-picture-slot style="width: 100%; aspect-ratio: 3 / 4">Foto</div>
+        <span style="font-size: 14px; font-weight: 500">Chaqueta Zay Animal Print</span>
+        <span style="font-size: 15px; font-weight: 700">$210.000</span>
+      </a>
+      <div class="prod" aria-disabled="true">
+        <div class="foto" data-picture-slot style="width: 100%; aspect-ratio: 3 / 4; position: relative; opacity: .55">Foto<span class="chip chip-cerrado" style="position: absolute; top: 8px; left: 8px; opacity: 1">Agotado</span></div>
+        <span style="font-size: 14px; font-weight: 500" class="muted">Gorro negro</span>
+        <span style="font-size: 13px" class="muted">Sin unidades en talla M</span>
+      </div>
+    </div>
+    <button type="button" class="btn btn-sec" style="width: 100%">Ver más productos</button>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

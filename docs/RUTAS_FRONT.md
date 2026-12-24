@@ -7,7 +7,7 @@ La referencia completa e interactiva está en `GET /api/v1/docs/` (Swagger) y el
 ## Antes de empezar
 
 - **Base:** todas las rutas empiezan por `/api/v1/`.
-- **Sesión:** `POST auth/token/` con `username` y `password` devuelve `access` (30 minutos) y `refresh` (7 días). Se envía `Authorization: Bearer <access>`. `POST auth/token/refresh/` renueva el `access`.
+- **Sesión:** `POST auth/token/` con `username` y `password` devuelve `access` (30 minutos) y `refresh` (7 días). Se envía `Authorization: Bearer <access>`. `POST auth/token/renovar/` con `refresh` renueva el `access`.
 - **Montos:** siempre llegan como texto con dos decimales (`"119000.00"`), para no perder precisión. Conviértelos con una librería decimal o muéstralos tal cual; no hagas cuentas con `Number`.
 - **Errores:** todos tienen la misma forma. `codigo` es estable y sirve para decidir qué hacer; `campos` solo aparece en errores de validación.
 
