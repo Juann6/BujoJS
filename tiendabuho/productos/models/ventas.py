@@ -14,6 +14,7 @@ Flujo:
 El servidor calcula siempre precios y totales; los precios, el IVA, el
 descuento y el costo quedan congelados en cada detalle.
 """
+import secrets
 from collections import defaultdict
 from datetime import timedelta
 from decimal import Decimal, ROUND_DOWN, ROUND_HALF_UP
@@ -34,6 +35,7 @@ from .inventario import (
     MovimientoInventario, bloquear_variaciones, mensaje_sin_unidades, mover_stock,
     unidades_apartadas,
 )
+from .producto import Producto
 from .variacion import Variacion
 
 TIPO_ENVIO = [
@@ -42,6 +44,18 @@ TIPO_ENVIO = [
 ]
 
 MENSAJE_NO_SE_BORRA = "Las ventas no se borran: cancélalas con un motivo."
+
+
+def mensaje_producto_inactivo(variacion):
+    return f"El producto «{variacion.producto.nombre}» no está disponible para la venta (está inactivo)."
+
+# Sin letras ni números que se confundan (0/O, 1/I/L)
+ALFABETO_CODIGO = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
+
+
+def generar_codigo_venta():
+    """Código público del pedido, difícil de adivinar: BUHO-XXXXXXXX (31^8 ≈ 8,5 billones)."""
+    return "BUHO-" + "".join(secrets.choice(ALFABETO_CODIGO) for _ in range(8))
 
 
 class VentaQuerySet(models.QuerySet):
@@ -83,6 +97,10 @@ class Venta(models.Model):
         Estado.REQUIERE_REEMBOLSO, Estado.PAGADA, Estado.ENVIADA,
     }
 
+    codigo = models.CharField(
+        "código", max_length=20, unique=True, default=generar_codigo_venta, editable=False,
+        help_text="Código público del pedido: con él y el correo, el cliente consulta su pedido sin cuenta.",
+    )
     canal = models.CharField(max_length=10, choices=Canal.choices, default=Canal.TIENDA)
     estado = models.CharField(max_length=20, choices=Estado.choices, default=Estado.ABIERTA)
     origen = models.CharField(
@@ -653,11 +671,20 @@ class DetalleVenta(models.Model):
             anterior = None
             if self.pk:
                 anterior = (
-                    DetalleVenta.objects.filter(pk=self.pk).values('variacion_id').first()
+                    DetalleVenta.objects.filter(pk=self.pk).values('variacion_id', 'cantidad').first()
                 )
 
             # Las unidades de esta venta para la variación no pueden superar las disponibles
             variacion = bloquear_variaciones([self.variacion_id])[self.variacion_id]
+
+            # Un producto inactivo nunca se vende: ni línea nueva, ni otra variación, ni más
+            # unidades. Sí se puede bajar la cantidad o quitar la línea.
+            agrega_unidades = (
+                anterior is None or anterior['variacion_id'] != self.variacion_id
+                or self.cantidad > anterior['cantidad']
+            )
+            if agrega_unidades and not Producto.objects.filter(pk=variacion.producto_id, activo=True).exists():
+                raise ValidationError(mensaje_producto_inactivo(variacion), code='producto_inactivo')
             apartadas_otros = unidades_apartadas([self.variacion_id], excluir_venta_id=venta.pk)
             otras_lineas = (
                 DetalleVenta.objects.filter(venta=venta, variacion_id=self.variacion_id)

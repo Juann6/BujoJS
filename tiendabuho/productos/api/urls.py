@@ -5,7 +5,7 @@ from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 from rest_framework.routers import DefaultRouter
 from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 
-from usuarios.api import RegistroView, YoView
+from usuarios.api import CambiarClaveView, ConfirmarRecuperacionView, RecuperarClaveView, RegistroView, YoView
 
 from .vistas import catalogo, operacion, reportes, ventas
 
@@ -32,11 +32,15 @@ TokenRenovar = extend_schema_view(post=extend_schema(tags=['Cuenta'], summary="R
 
 urlpatterns = [
     path('pagos/webhook/', ventas.WebhookPagoView.as_view(), name='pago-webhook'),
+    path('tienda/configuracion/', ventas.ConfiguracionPublicaView.as_view(), name='tienda-configuracion'),
     path('', include(router.urls)),
     path('auth/token/', TokenObtener.as_view(), name='token'),
     path('auth/token/renovar/', TokenRenovar.as_view(), name='token-renovar'),
     path('auth/registro/', RegistroView.as_view(), name='registro'),
     path('auth/yo/', YoView.as_view(), name='yo'),
+    path('auth/recuperar/', RecuperarClaveView.as_view(), name='recuperar-clave'),
+    path('auth/recuperar/confirmar/', ConfirmarRecuperacionView.as_view(), name='recuperar-clave-confirmar'),
+    path('auth/cambiar-clave/', CambiarClaveView.as_view(), name='cambiar-clave'),
     path('reportes/ventas/', reportes.ReporteVentasView.as_view(), name='reporte-ventas'),
     path('reportes/mas-vendidos/', reportes.ReporteMasVendidosView.as_view(), name='reporte-mas-vendidos'),
     path('reportes/ganancia/', reportes.ReporteGananciaView.as_view(), name='reporte-ganancia'),

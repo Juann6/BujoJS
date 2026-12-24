@@ -53,6 +53,15 @@ class Pago(models.Model):
         'productos.SaldoAFavor', on_delete=models.PROTECT, null=True, blank=True,
         related_name='pagos', help_text="Solo para pagos con saldo a favor.",
     )
+    # Pasarela: la referencia que se le envía es `referencia`; aquí queda su id de transacción
+    referencia_pasarela = models.CharField(
+        "id en la pasarela", max_length=100, blank=True, editable=False,
+        help_text="Id de la transacción en la pasarela (llega con el aviso del pago).",
+    )
+    url_pago = models.URLField(
+        "enlace de pago", max_length=1000, blank=True, editable=False,
+        help_text="Enlace de la pasarela donde el cliente paga.",
+    )
     devolucion = models.ForeignKey(
         'productos.Devolucion', on_delete=models.PROTECT, null=True, blank=True, editable=False,
         related_name='pagos_cambio', help_text="Cambio que originó este crédito.",

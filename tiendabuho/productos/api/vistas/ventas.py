@@ -1,5 +1,6 @@
 """Pedidos en línea, ventas en tienda y pagos."""
 import hmac
+from decimal import Decimal
 
 from django.conf import settings
 from django.db import transaction
@@ -8,18 +9,26 @@ from django.shortcuts import get_object_or_404
 from drf_spectacular.utils import OpenApiResponse, extend_schema
 from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action
-from rest_framework.exceptions import PermissionDenied, ValidationError
+from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
-from productos.models import DetalleVenta, Pago, SaldoAFavor, Venta
+from productos.models import DetalleVenta, Pago, SaldoAFavor, Variacion, Venta
+from productos.models.configuracion import ConfiguracionSistema, costo_envio_para, mensaje_envio_por_zona
+from productos.serializers.ventas import (
+    CobroSerializer, ConfiguracionPublicaSerializer, ConsultarPedidoSerializer, CotizacionSerializer,
+    CotizarSerializer, PagarPedidoSerializer, agrupar_productos,
+)
 from productos.serializers.ventas import (
     AgregarProductoSerializer, CambiarCantidadSerializer, CambiarOrigenSerializer, FijarEnvioSerializer, MotivoSerializer, PagoSerializer,
     PedidoEnLineaSerializer, RegistrarPagoSerializer, SaldoAFavorSerializer, VentaSerializer,
     VentaTiendaSerializer, WebhookPagoSerializer,
 )
+
+from productos.pasarelas import ErrorPasarela, Evento, EventoInvalido, pasarela_activa
+from productos.pasarelas.wompi import PasarelaWompi
 
 from ..excepciones import ServicioNoDisponible
 from ..filtros import PagoFiltro, VentaFiltro
@@ -44,15 +53,120 @@ class PedidoViewSet(mixins.CreateModelMixin, mixins.ListModelMixin, mixins.Retri
     """
     filterset_fields = ['estado']
     ordering = ['-fecha_venta']
+    ACCIONES_PUBLICAS = {'create', 'cotizar', 'consultar', 'pagar'}
+    LIMITES = {'create': 'pedidos', 'pagar': 'pedidos', 'cotizar': 'cotizar', 'consultar': 'consultar'}
+    MENSAJE_NO_ENCONTRADO = "No encontramos un pedido con ese código y ese correo."
 
     def get_permissions(self):
-        return [AllowAny()] if self.action == 'create' else [IsAuthenticated()]
+        return [AllowAny()] if self.action in self.ACCIONES_PUBLICAS else [IsAuthenticated()]
 
     def get_throttles(self):
-        if self.action == 'create':
-            self.throttle_scope = 'pedidos'
+        if self.action in self.LIMITES:
+            self.throttle_scope = self.LIMITES[self.action]
             return [ScopedRateThrottle()]
         return super().get_throttles()
+
+    # ----- cotizar -----
+
+    @extend_schema(request=CotizarSerializer, responses=CotizacionSerializer,
+                   summary="Cotizar el carrito (no aparta unidades ni crea nada)")
+    @action(detail=False, methods=['post'])
+    def cotizar(self, request):
+        datos = CotizarSerializer(data=request.data)
+        datos.is_valid(raise_exception=True)
+        d = datos.validated_data
+        lineas, subtotal = [], Decimal('0.00')
+        for variacion, cantidad in agrupar_productos(d['productos']).items():
+            variacion = (Variacion.objects.select_related('producto', 'color', 'talla', 'descuento_aplicado')
+                         .get(pk=variacion.pk))
+            disponibles = variacion.disponibles if variacion.producto.activo else 0
+            precio = variacion.precio_final_calculado
+            lineas.append({
+                'variacion': variacion.pk, 'producto': variacion.producto.nombre,
+                'color': variacion.color.nombre, 'talla': variacion.talla.nombre, 'cantidad': cantidad,
+                'precio_antes_descuento': variacion.precio_antes_descuento, 'precio_final': precio,
+                'subtotal': precio * cantidad, 'disponibles': disponibles, 'alcanza': cantidad <= disponibles,
+            })
+            subtotal += precio * cantidad
+        con_envio = d['tipo_envio'] == 'ENVIO'
+        envio = Decimal(costo_envio_para(subtotal)) if con_envio and subtotal > 0 else Decimal('0.00')
+        cotizacion = {
+            'lineas': lineas, 'subtotal': subtotal, 'tipo_envio': d['tipo_envio'],
+            'costo_envio': envio, 'envio_por_confirmar': con_envio,
+            'mensaje_envio': mensaje_envio_por_zona() if con_envio else '',
+            'total': subtotal + envio, 'todo_disponible': all(linea['alcanza'] for linea in lineas),
+        }
+        return Response(CotizacionSerializer(cotizacion).data)
+
+    # ----- consultar sin cuenta -----
+
+    def _pedido_por_codigo(self, codigo, correo):
+        venta = (ventas_con_detalle().filter(canal=Venta.Canal.ONLINE, codigo__iexact=(codigo or '').strip())
+                 .first())
+        if venta is None or not correo or venta.email_cliente.strip().lower() != correo.strip().lower():
+            raise NotFound(self.MENSAJE_NO_ENCONTRADO)
+        return venta
+
+    @extend_schema(request=ConsultarPedidoSerializer, responses=VentaSerializer,
+                   summary="Consultar un pedido sin cuenta (código del pedido + correo)")
+    @action(detail=False, methods=['post'])
+    def consultar(self, request):
+        datos = ConsultarPedidoSerializer(data=request.data)
+        datos.is_valid(raise_exception=True)
+        venta = self._pedido_por_codigo(datos.validated_data['referencia'], datos.validated_data['correo'])
+        return Response(VentaSerializer(venta, context=self.get_serializer_context()).data)
+
+    # ----- pagar con la pasarela -----
+
+    @extend_schema(request=PagarPedidoSerializer, responses=CobroSerializer,
+                   summary="Pagar un pedido con la pasarela: devuelve el enlace de pago",
+                   description=(
+                       "Solo pedidos pendientes de pago, con la reserva vigente y el envío confirmado. "
+                       "El dueño del pedido con sesión no envía nada; un invitado envía el código del "
+                       "pedido y su correo."))
+    @action(detail=True, methods=['post'])
+    def pagar(self, request, pk=None):
+        datos = PagarPedidoSerializer(data=request.data)
+        datos.is_valid(raise_exception=True)
+        venta = Venta.objects.filter(pk=pk, canal=Venta.Canal.ONLINE).first()
+        if venta is None:
+            raise NotFound(self.MENSAJE_NO_ENCONTRADO)
+        es_dueno = request.user.is_authenticated and venta.cliente_id == request.user.pk
+        if not es_dueno:
+            d = datos.validated_data
+            if (d.get('referencia') or '').strip().upper() != venta.codigo or \
+                    (d.get('correo') or '').strip().lower() != venta.email_cliente.strip().lower():
+                raise NotFound(self.MENSAJE_NO_ENCONTRADO)
+        try:
+            with transaction.atomic():
+                venta._bloquear()
+                if venta.estado != Venta.Estado.PENDIENTE_PAGO:
+                    raise ValidationError(f"Este pedido está {venta.get_estado_display().lower()}: no se puede pagar.")
+                if not venta.reserva_activa:
+                    raise ValidationError("La reserva de este pedido venció: crea un pedido nuevo.")
+                if venta.envio_por_confirmar:
+                    raise ValidationError("El costo del envío aún no está confirmado. " + venta.mensaje_envio)
+                saldo = venta.saldo_pendiente
+                if saldo <= 0:
+                    raise ValidationError("Este pedido no tiene saldo pendiente.")
+                pago = (Pago.objects.select_for_update(of=('self',))
+                        .filter(venta=venta, estado=Pago.Estado.PENDIENTE, metodo=Pago.Metodo.PASARELA)
+                        .order_by('id').first())
+                if pago is None:
+                    pago = Pago.objects.create(venta=venta, metodo=Pago.Metodo.PASARELA, monto=saldo,
+                                               registrado_por=request.user if request.user.is_authenticated else None)
+                elif pago.monto != saldo:
+                    pago.monto = saldo
+                    Pago.objects.filter(pk=pago.pk).update(monto=saldo)
+                pasarela = pasarela_activa()
+                cobro = pasarela.crear_cobro(venta, pago)
+                Pago.objects.filter(pk=pago.pk).update(url_pago=cobro['url_pago'])
+        except ErrorPasarela as e:
+            raise ServicioNoDisponible(str(e))
+        return Response(CobroSerializer({
+            'pedido': venta.codigo, 'referencia': cobro['referencia'], 'monto': pago.monto,
+            'pasarela': pasarela.nombre, 'url_pago': cobro['url_pago'],
+        }).data)
 
     def get_queryset(self):
         if getattr(self, 'swagger_fake_view', False):
@@ -260,31 +374,49 @@ class PagoViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.Gen
                summary="Aviso de la pasarela de pago (encabezado X-Webhook-Secret)")
 class WebhookPagoView(APIView):
     """
-    La pasarela avisa que un pago fue aprobado o rechazado. Se protege con la
-    clave PASARELA_WEBHOOK_SECRET del .env. Avisar dos veces no tiene efecto.
+    La pasarela avisa que un pago fue aprobado o rechazado. Avisar dos veces no tiene efecto.
+
+    Siempre exige la clave PASARELA_WEBHOOK_SECRET del .env, en el encabezado
+    X-Webhook-Secret o en la URL (?clave=..., para Wompi, que no envía encabezados propios).
+    - Evento de Wompi (trae `event` y `signature`): además se valida su firma.
+    - Cualquier otro aviso (pasarela simulada o confirmación manual):
+      {"referencia", "estado": "APROBADO" | "RECHAZADO", "monto"?}.
     """
     permission_classes = [AllowAny]
     authentication_classes = []
 
+    @extend_schema(request=WebhookPagoSerializer, responses=PagoSerializer)
     def post(self, request):
         clave = settings.PASARELA_WEBHOOK_SECRET
         if not clave:
             raise ServicioNoDisponible("El webhook de pagos no está configurado.")
-        enviada = request.headers.get('X-Webhook-Secret', '')
+        enviada = request.headers.get('X-Webhook-Secret', '') or request.query_params.get('clave', '')
         if not hmac.compare_digest(enviada.encode(), clave.encode()):
             raise PermissionDenied("Clave inválida.")
 
-        datos = WebhookPagoSerializer(data=request.data)
-        datos.is_valid(raise_exception=True)
-        d = datos.validated_data
-        pago = get_object_or_404(Pago.objects.select_related('venta'), referencia=d['referencia'])
+        if PasarelaWompi.es_evento_propio(request.data):
+            try:
+                evento = PasarelaWompi().validar_evento(request)
+            except ErrorPasarela as e:
+                raise ServicioNoDisponible(str(e))
+            except EventoInvalido as e:
+                raise PermissionDenied(str(e))
+        else:
+            datos = WebhookPagoSerializer(data=request.data)
+            datos.is_valid(raise_exception=True)
+            d = datos.validated_data
+            evento = Evento(referencia=d['referencia'], estado=d['estado'], monto=d.get('monto'))
+
+        pago = get_object_or_404(Pago.objects.select_related('venta'), referencia=evento.referencia)
         if pago.venta.canal != Venta.Canal.ONLINE:
             raise ValidationError("El webhook solo confirma pagos de pedidos en línea.")
-        if d.get('monto') is not None and d['monto'] != pago.monto:
+        if evento.monto is not None and evento.monto != pago.monto:
             raise ValidationError("El monto no coincide con el del pago.")
-        if d['estado'] == 'APROBADO':
+        if evento.id_externo and not pago.referencia_pasarela:
+            Pago.objects.filter(pk=pago.pk).update(referencia_pasarela=evento.id_externo)
+        if evento.estado == Evento.APROBADO:
             pago.confirmar()
-        elif pago.estado == Pago.Estado.PENDIENTE:
+        elif evento.estado == Evento.RECHAZADO and pago.estado == Pago.Estado.PENDIENTE:
             pago.rechazar()
         pago.refresh_from_db()
         return Response(PagoSerializer(pago).data)
@@ -297,3 +429,18 @@ class SaldoAFavorViewSet(mixins.RetrieveModelMixin, viewsets.GenericViewSet):
     serializer_class = SaldoAFavorSerializer
     permission_classes = [EsPersonal]
     lookup_field = 'codigo'
+
+
+@extend_schema(tags=['Tienda en línea'], responses=ConfiguracionPublicaSerializer,
+               summary="Datos públicos de la tienda (envío, reservas y devoluciones)")
+class ConfiguracionPublicaView(APIView):
+    """Sin sesión. Nunca incluye IVA, costos ni márgenes."""
+    permission_classes = [AllowAny]
+
+    def get(self, request):
+        config = ConfiguracionSistema.obtener_configuracion()
+        return Response(ConfiguracionPublicaSerializer({
+            'costo_envio_fijo': config.costo_envio_fijo, 'envio_gratis_desde': config.envio_gratis_desde,
+            'minutos_reserva': config.minutos_reserva, 'dias_devolucion': config.dias_devolucion,
+            'whatsapp_tienda': config.whatsapp_tienda, 'mensaje_envio': mensaje_envio_por_zona(),
+        }).data)

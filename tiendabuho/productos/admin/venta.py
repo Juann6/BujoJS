@@ -9,6 +9,7 @@ from django.utils.html import format_html
 
 from ..models import DetalleVenta, Pago, Variacion, Venta, unidades_apartadas
 from ..models.inventario import mensaje_sin_unidades
+from ..models.ventas import mensaje_producto_inactivo
 from .base import es_administrador, AccionesSegurasMixin
 
 
@@ -29,6 +30,23 @@ class DetalleVentaInlineFormSet(BaseInlineFormSet):
         if venta.pk and venta.canal == Venta.Canal.ONLINE and not venta.reserva_activa:
             if any(f.has_changed() for f in self.forms):
                 raise ValidationError("La reserva de este pedido venció: ya no se pueden cambiar sus productos.")
+            return
+
+        # Un producto inactivo nunca se vende (sí se puede bajar la cantidad o quitar la línea)
+        for form in self.forms:
+            if not getattr(form, 'cleaned_data', None):
+                continue
+            if self.can_delete and self._should_delete_form(form):
+                continue
+            variacion = form.cleaned_data.get('variacion')
+            if variacion is None or variacion.producto.activo:
+                continue
+            original = form.instance
+            agrega = (not original.pk or 'variacion' in form.changed_data
+                      or (form.cleaned_data.get('cantidad') or 0) > (form.initial.get('cantidad') or 0))
+            if agrega:
+                form.add_error('variacion', mensaje_producto_inactivo(variacion))
+        if any(self.errors):
             return
 
         # Bajar la cantidad no puede dejar el descuento manual por encima del precio de la línea

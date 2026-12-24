@@ -189,7 +189,13 @@ REST_FRAMEWORK = {
     ],
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
     "EXCEPTION_HANDLER": "productos.api.excepciones.manejar_errores",
-    "DEFAULT_THROTTLE_RATES": {"registro": "10/hour", "pedidos": "30/hour"},
+    "DEFAULT_THROTTLE_RATES": {
+        "registro": "10/hour",
+        "pedidos": "30/hour",
+        "cotizar": "120/hour",
+        "consultar": "10/hour",   # Consultar un pedido sin cuenta (código + correo)
+        "clave": "10/hour",       # Recuperar y cambiar la contraseña
+    },
 }
 
 SIMPLE_JWT = {
@@ -213,9 +219,32 @@ SPECTACULAR_SETTINGS = {
     },
 }
 
-# Clave que la pasarela de pago envía en el encabezado X-Webhook-Secret al
-# confirmar pagos. Vacía = el webhook está desactivado.
+# Clave compartida del webhook de pagos: va en el encabezado X-Webhook-Secret o
+# en la URL (?clave=...). Vacía = el webhook está desactivado.
 PASARELA_WEBHOOK_SECRET = env("PASARELA_WEBHOOK_SECRET", "")
+
+# Pasarela de pago: "wompi" o "simulada" (para desarrollar el front sin cuenta).
+PASARELA = env("PASARELA", "simulada").strip().lower()
+PASARELA_MODO_PRUEBAS = env_bool("PASARELA_MODO_PRUEBAS", True)
+PASARELA_WOMPI_LLAVE_PUBLICA = env("PASARELA_WOMPI_LLAVE_PUBLICA", "")
+PASARELA_WOMPI_SECRETO_INTEGRIDAD = env("PASARELA_WOMPI_SECRETO_INTEGRIDAD", "")
+PASARELA_WOMPI_SECRETO_EVENTOS = env("PASARELA_WOMPI_SECRETO_EVENTOS", "")
+
+# Dirección del front: los enlaces de los correos y el regreso desde la pasarela apuntan aquí.
+FRONTEND_URL = env("FRONTEND_URL", "http://localhost:5173").rstrip("/")
+
+# Correo (recuperar contraseña). En desarrollo, por defecto se imprime en la consola.
+EMAIL_BACKEND = env(
+    "EMAIL_BACKEND",
+    "django.core.mail.backends.console.EmailBackend" if DEBUG else "django.core.mail.backends.smtp.EmailBackend",
+)
+EMAIL_HOST = env("EMAIL_HOST", "localhost")
+EMAIL_PORT = int(env("EMAIL_PORT", "587"))
+EMAIL_HOST_USER = env("EMAIL_HOST_USER", "")
+EMAIL_HOST_PASSWORD = env("EMAIL_HOST_PASSWORD", "")
+EMAIL_USE_TLS = env_bool("EMAIL_USE_TLS", True)
+DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL", "Tienda Búho <no-responder@localhost>")
+PASSWORD_RESET_TIMEOUT = int(env("CLAVE_ENLACE_HORAS", "2")) * 3600
 
 # CORS: orígenes del front (React) que pueden llamar a la API desde el navegador.
 # El front manda el token en el encabezado Authorization, no en cookies,

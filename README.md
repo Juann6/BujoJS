@@ -86,6 +86,8 @@ Todas las rutas empiezan con `/api/v1/`. La documentación interactiva, con cada
 3. En cada petición, envía el encabezado `Authorization: Bearer <access>`.
 4. Cuando el token de acceso venza, pide uno nuevo con `POST auth/token/renovar/`, enviando el token `refresh`.
 5. `GET auth/yo/` muestra los datos de tu cuenta y `PATCH auth/yo/` los cambia.
+6. **Contraseña olvidada:** `POST auth/recuperar/` con `correo` responde siempre 200, exista o no la cuenta. Si existe, envía un correo con un enlace a `FRONTEND_URL/recuperar-clave?uid=...&token=...`, que vence en `CLAVE_ENLACE_HORAS` horas (2 por defecto). El front envía `uid`, `token` y `nueva` a `POST auth/recuperar/confirmar/`.
+7. **Cambiar la contraseña con sesión:** `POST auth/cambiar-clave/` con `actual` y `nueva`. Las tres rutas de contraseña tienen un límite de 10 peticiones por hora. En desarrollo (`DEBUG=True`) el correo se imprime en la consola; en producción se configura con las variables `EMAIL_*` del `.env`.
 
 ### Roles
 
@@ -103,6 +105,7 @@ El rol se cambia en el admin. Al guardarlo, el usuario queda en el grupo de perm
 | Área | Rutas |
 |---|---|
 | Catálogo | `categorias/`, `colores/`, `tallas/`, `productos/`, `variaciones/`, `imagenes/`, `descuentos/` |
+| Tienda en línea (sin sesión) | `tienda/configuracion/`, `pedidos/cotizar/`, `pedidos/` (crear), `pedidos/consultar/`, `pedidos/{id}/pagar/` |
 | Ventas | `pedidos/` (en línea), `ventas/` (tienda), `pagos/`, `saldos-a-favor/` |
 | Operación | `inventario/movimientos/`, `proveedores/`, `compras/`, `devoluciones/`, `caja/turnos/` |
 | Reportes (solo administradores) | `reportes/ventas/`, `reportes/mas-vendidos/`, `reportes/ganancia/`, `reportes/inventario/`, `reportes/caja/` |
@@ -133,12 +136,27 @@ Todos los errores tienen la misma forma:
 4. Cuando una petición responda 401 con `codigo: "token_not_valid"`, pide un token nuevo con `auth/token/renovar/` y repite la petición. Si la renovación también falla, manda al usuario a iniciar sesión.
 5. Para tener los tipos de TypeScript de toda la API, genéralos desde el esquema: `npx openapi-typescript http://127.0.0.1:8000/api/v1/esquema/ -o src/api/esquema.d.ts`.
 
+### Tienda en línea
+
+- `GET tienda/configuracion/`: envío sugerido, envío gratis desde, minutos de reserva, días para devolver, WhatsApp de la tienda y el mensaje del envío por zona. Nunca trae IVA ni costos.
+- `POST pedidos/cotizar/`: recibe `productos` (`variacion`, `cantidad`) y `tipo_envio`. Devuelve el precio vigente y las unidades disponibles de cada línea, el subtotal, el envío (sugerido y `envio_por_confirmar` si es a domicilio) y el total. No aparta unidades ni crea nada. Límite: 120 por hora.
+- Cada pedido tiene un **código público** (`codigo`, por ejemplo `BUHO-7F3K9Q2M`) que va en la respuesta al crearlo.
+- `POST pedidos/consultar/` con `referencia` (el código) y `correo`: devuelve el pedido. Si no coinciden, responde 404 con el mismo mensaje en ambos casos. Límite: 10 por hora.
+- `POST pedidos/{id}/pagar/`: devuelve `url_pago`, el enlace de la pasarela a donde se lleva al cliente. El dueño con sesión no envía nada; un invitado envía `referencia` (el código) y `correo`. Solo para pedidos pendientes de pago, con la reserva vigente y el envío confirmado. Usa el pago pendiente del pedido; si la pasarela lo rechazó, crea uno nuevo.
+
+### Pasarela de pago (Wompi)
+
+`PASARELA` en el `.env` elige la pasarela:
+- `simulada` (por defecto): el enlace de pago lleva al front (`FRONTEND_URL/pago-simulado?referencia=...`), y el pago se aprueba o rechaza llamando al webhook con la clave. Sirve para desarrollar el front sin cuenta en Wompi.
+- `wompi`: usa el Web Checkout de Wompi con la firma de integridad. Pon en el `.env` las llaves de tu cuenta (`PASARELA_WOMPI_LLAVE_PUBLICA`, `PASARELA_WOMPI_SECRETO_INTEGRIDAD`, `PASARELA_WOMPI_SECRETO_EVENTOS`). Con `PASARELA_MODO_PRUEBAS=True` solo se aceptan llaves y eventos de pruebas. Al terminar el pago, Wompi devuelve al cliente a `FRONTEND_URL/pedido/{codigo}`.
+
 ### Webhook de pagos
 
-La pasarela confirma o rechaza los pagos con `POST pagos/webhook/`. Cada petición debe traer el encabezado `X-Webhook-Secret` con el mismo valor que `PASARELA_WEBHOOK_SECRET`. Si la pasarela envía dos veces el mismo pago, la segunda vez no se aplica.
+La pasarela confirma o rechaza los pagos con `POST pagos/webhook/`. Cada petición debe traer la clave `PASARELA_WEBHOOK_SECRET`, en el encabezado `X-Webhook-Secret` o en la URL (`?clave=...`). En el panel de Wompi, registra como URL de eventos `https://TU-DOMINIO/api/v1/pagos/webhook/?clave=TU-CLAVE`. Los eventos de Wompi además deben traer una firma válida, y el monto debe coincidir con el del pago. Si la pasarela envía dos veces el mismo pago, la segunda vez no se aplica.
 
 ## Reglas del negocio
 
+- **Productos inactivos:** nunca se venden. Un pedido web, una venta en caja, agregar un producto, un cambio o el panel responden con error si el producto está inactivo, también para el administrador. Si un producto se desactiva cuando ya está en una venta abierta, no se le pueden sumar unidades, pero sí bajar la cantidad o quitarlo. La cotización también los rechaza.
 - **Stock:** las unidades disponibles son el stock menos las apartadas por pedidos en línea vigentes. Cada cambio de stock queda registrado como un movimiento de inventario.
 - **Pagos:** registrar el mismo pago dos veces no lo cobra dos veces. Al confirmar una venta, sus precios y costos quedan fijos.
 - **Costos:** el costo promedio ponderado se recalcula al recibir una compra. Es distinto del precio de compra que se escribe a mano.

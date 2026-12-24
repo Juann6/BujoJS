@@ -11,6 +11,7 @@ from django.db import transaction
 from rest_framework import serializers
 
 from productos.models import DetalleVenta, Pago, SaldoAFavor, Variacion, Venta
+from productos.models.ventas import TIPO_ENVIO, mensaje_producto_inactivo
 
 from ..api.permisos import es_administrador, es_personal
 from .base import SinCamposDeImpuestoMixin, ValidarModeloMixin
@@ -73,8 +74,8 @@ class PagoSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Pago
-        fields = ['id', 'venta', 'metodo', 'monto', 'estado', 'referencia', 'saldo_a_favor',
-                  'turno', 'fecha_creacion', 'fecha_confirmacion']
+        fields = ['id', 'venta', 'metodo', 'monto', 'estado', 'referencia', 'url_pago', 'referencia_pasarela',
+                  'saldo_a_favor', 'turno', 'fecha_creacion', 'fecha_confirmacion']
         read_only_fields = fields
 
 
@@ -92,7 +93,7 @@ class VentaSerializer(serializers.ModelSerializer):
     class Meta:
         model = Venta
         fields = [
-            'id', 'canal', 'origen', 'estado', 'cliente', 'nombre_cliente', 'email_cliente', 'telefono_cliente',
+            'id', 'codigo', 'canal', 'origen', 'estado', 'cliente', 'nombre_cliente', 'email_cliente', 'telefono_cliente',
             'vendedor', 'fecha_venta', 'tipo_envio', 'direccion_envio', 'ciudad_envio',
             'subtotal', 'total_iva', 'costo_envio', 'costo_envio_confirmado', 'envio_por_confirmar',
             'mensaje_envio', 'total_venta', 'total_pagado', 'saldo_pendiente',
@@ -114,8 +115,13 @@ class VentaSerializer(serializers.ModelSerializer):
 
 
 class ProductoPedidoSerializer(serializers.Serializer):
-    variacion = serializers.PrimaryKeyRelatedField(queryset=Variacion.objects.all())
+    variacion = serializers.PrimaryKeyRelatedField(queryset=Variacion.objects.select_related('producto'))
     cantidad = serializers.IntegerField(min_value=1, max_value=1000)
+
+    def validate_variacion(self, variacion):
+        if not variacion.producto.activo:
+            raise serializers.ValidationError(mensaje_producto_inactivo(variacion))
+        return variacion
 
 
 def agrupar_productos(productos):
@@ -261,6 +267,72 @@ class RegistrarPagoSerializer(SinCamposDeImpuestoMixin, serializers.Serializer):
 
 class MotivoSerializer(serializers.Serializer):
     motivo = serializers.CharField(max_length=255)
+
+
+# ---------- Tienda en línea: cotizar, consultar y pagar ----------
+
+class CotizarSerializer(SinCamposDeImpuestoMixin, serializers.Serializer):
+    productos = ProductoPedidoSerializer(many=True, allow_empty=False)
+    tipo_envio = serializers.ChoiceField(choices=TIPO_ENVIO, default='LOCAL')
+
+    def validate_productos(self, valor):
+        if len(valor) > MAX_PRODUCTOS_POR_PEDIDO:
+            raise serializers.ValidationError(f"Máximo {MAX_PRODUCTOS_POR_PEDIDO} productos por pedido.")
+        return valor
+
+
+class LineaCotizacionSerializer(serializers.Serializer):
+    variacion = serializers.IntegerField()
+    producto = serializers.CharField()
+    color = serializers.CharField()
+    talla = serializers.CharField()
+    cantidad = serializers.IntegerField()
+    precio_antes_descuento = serializers.DecimalField(max_digits=12, decimal_places=2)
+    precio_final = serializers.DecimalField(max_digits=12, decimal_places=2)
+    subtotal = serializers.DecimalField(max_digits=12, decimal_places=2)
+    disponibles = serializers.IntegerField()
+    alcanza = serializers.BooleanField(help_text="¿Hay unidades suficientes para la cantidad pedida?")
+
+
+class CotizacionSerializer(serializers.Serializer):
+    lineas = LineaCotizacionSerializer(many=True)
+    subtotal = serializers.DecimalField(max_digits=12, decimal_places=2, help_text="Productos (lo que paga el cliente).")
+    tipo_envio = serializers.CharField()
+    costo_envio = serializers.DecimalField(max_digits=12, decimal_places=2,
+                                           help_text="Con envío a domicilio es el sugerido: se confirma por WhatsApp.")
+    envio_por_confirmar = serializers.BooleanField()
+    mensaje_envio = serializers.CharField()
+    total = serializers.DecimalField(max_digits=12, decimal_places=2)
+    todo_disponible = serializers.BooleanField()
+
+
+class ConsultarPedidoSerializer(serializers.Serializer):
+    referencia = serializers.CharField(max_length=20, help_text="Código del pedido (BUHO-XXXXXXXX).")
+    correo = serializers.EmailField()
+
+
+class PagarPedidoSerializer(serializers.Serializer):
+    """Con sesión del dueño del pedido no hace falta nada; un invitado envía el código y su correo."""
+    referencia = serializers.CharField(max_length=20, required=False, help_text="Código del pedido (invitados).")
+    correo = serializers.EmailField(required=False, help_text="Correo del pedido (invitados).")
+
+
+class CobroSerializer(serializers.Serializer):
+    pedido = serializers.CharField(help_text="Código del pedido.")
+    referencia = serializers.CharField(help_text="Referencia del pago en la tienda.")
+    monto = serializers.DecimalField(max_digits=12, decimal_places=2)
+    pasarela = serializers.CharField()
+    url_pago = serializers.URLField(help_text="Lleva al cliente aquí para pagar.")
+
+
+class ConfiguracionPublicaSerializer(serializers.Serializer):
+    costo_envio_fijo = serializers.DecimalField(
+        max_digits=12, decimal_places=2, help_text="Costo de envío sugerido; el real depende de la zona.")
+    envio_gratis_desde = serializers.DecimalField(max_digits=12, decimal_places=2, allow_null=True)
+    minutos_reserva = serializers.IntegerField()
+    dias_devolucion = serializers.IntegerField()
+    whatsapp_tienda = serializers.CharField()
+    mensaje_envio = serializers.CharField()
 
 
 class WebhookPagoSerializer(serializers.Serializer):
