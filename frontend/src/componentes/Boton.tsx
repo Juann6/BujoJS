@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes, ReactNode } from 'react'
+import type { ButtonHTMLAttributes, ReactNode, Ref } from 'react'
 
 import estilos from './Boton.module.css'
 
@@ -9,6 +9,7 @@ type Props = ButtonHTMLAttributes<HTMLButtonElement> & {
   cargando?: boolean
   icono?: ReactNode
   anchoCompleto?: boolean
+  ref?: Ref<HTMLButtonElement>
 }
 
 export function Boton({
@@ -21,6 +22,7 @@ export function Boton({
   type = 'button',
   className,
   children,
+  ref,
   ...resto
 }: Props) {
   const clases = [
@@ -34,6 +36,7 @@ export function Boton({
     .join(' ')
   return (
     <button
+      ref={ref}
       type={type}
       className={clases}
       disabled={disabled || cargando}

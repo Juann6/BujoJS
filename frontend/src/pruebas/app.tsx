@@ -9,6 +9,7 @@ import { guardarTokens } from '../api/tokens'
 import { crearClienteConsultas } from '../consultas'
 import { rutas } from '../rutas'
 import type { Usuario } from '../sesion/roles'
+import { apiBasicaDeCaja } from './caja'
 import { servidor } from './servidor'
 
 export const USUARIOS: Record<'cliente' | 'vendedor' | 'admin', Usuario> = {
@@ -46,8 +47,10 @@ export const CLAVE_CORRECTA = 'Clave-Segura-2026'
 /**
  * API de prueba para la sesión: auth/token/ acepta a los usuarios dados con CLAVE_CORRECTA
  * y auth/yo/ devuelve al dueño del token. `usuarios` se puede cambiar durante la prueba.
+ * Incluye un turno de caja abierto, para que el personal pueda abrir la caja.
  */
 export function apiDeSesion(usuarios: Usuario[]) {
+  apiBasicaDeCaja()
   const porToken = (cabecera: string | null) =>
     usuarios.find((u) => cabecera === `Bearer acceso-${u.username}`)
   servidor.use(

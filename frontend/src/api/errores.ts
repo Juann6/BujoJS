@@ -51,12 +51,22 @@ function aCampos(valor: unknown): CamposConError {
   return campos
 }
 
+/**
+ * El 403 genérico de DRF ("No tiene permiso…", en el idioma que sea) se cambia por un texto claro.
+ * Los 403 con explicación propia de la API (por ejemplo, el límite de descuento del vendedor) se dejan.
+ */
+function esPermisoGenerico(detail: string): boolean {
+  return detail === MENSAJE_GENERICO || /tiene permiso|have permission/i.test(detail)
+}
+
 /** Convierte el cuerpo de una respuesta fallida en ErrorApi. */
 export function errorDesdeRespuesta(estado: number, cuerpo: unknown): ErrorApi {
   const datos = (cuerpo && typeof cuerpo === 'object' ? cuerpo : {}) as Record<string, unknown>
   const codigo = typeof datos.codigo === 'string' ? datos.codigo : `http_${estado}`
   let detail = typeof datos.detail === 'string' && datos.detail ? datos.detail : MENSAJE_GENERICO
-  if (estado === 403 && codigo !== 'debe_cambiar_clave') detail = MENSAJE_SIN_PERMISO
+  if (estado === 403 && codigo !== 'debe_cambiar_clave' && esPermisoGenerico(detail)) {
+    detail = MENSAJE_SIN_PERMISO
+  }
   return new ErrorApi({
     estado,
     detail,

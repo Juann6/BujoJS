@@ -17,7 +17,7 @@ describe('estructuras de las tres aplicaciones', () => {
     abrirApp('/caja')
     const menu = await screen.findByRole('navigation', { name: 'Caja' })
     expect(menu).toHaveTextContent('Ventas del turno')
-    expect(screen.getByRole('heading', { name: 'Venta' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Venta' })).toBeInTheDocument()
   })
 
   it('la administración tiene menú lateral por grupos', async () => {

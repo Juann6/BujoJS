@@ -140,8 +140,17 @@ describe('cliente de la API', () => {
     expect(error.errorDe('tipo_envio')).toBe('"DOMICILIO" no es una elección válida.')
   })
 
-  it('un 403 muestra «No tienes permiso para esto», salvo la contraseña temporal', async () => {
+  it('un 403 genérico muestra «No tienes permiso para esto»; uno con explicación la conserva', async () => {
     servidor.use(
+      http.get(`${API_URL}/categorias/`, () =>
+        HttpResponse.json(
+          {
+            detail: 'Como vendedor puedes descontar hasta el 10 % de la línea.',
+            codigo: 'permission_denied',
+          },
+          { status: 403 },
+        ),
+      ),
       http.get(`${API_URL}/usuarios/`, () =>
         HttpResponse.json(
           { detail: 'You do not have permission.', codigo: 'permission_denied' },
@@ -162,6 +171,10 @@ describe('cliente de la API', () => {
       (e: unknown) => e,
     )) as ErrorApi
     expect(sinPermiso.detail).toBe(MENSAJE_SIN_PERMISO)
+    const conMotivo = (await datos(api.GET('/api/v1/categorias/')).catch(
+      (e: unknown) => e,
+    )) as ErrorApi
+    expect(conMotivo.detail).toContain('puedes descontar hasta el 10 %')
     const temporal = (await datos(api.GET('/api/v1/ventas/')).catch((e: unknown) => e)) as ErrorApi
     expect(temporal.codigo).toBe('debe_cambiar_clave')
     expect(temporal.detail).toContain('contraseña temporal')

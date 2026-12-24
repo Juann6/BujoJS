@@ -3,6 +3,17 @@ import type { RouteObject } from 'react-router'
 
 import { EstructuraAdmin } from './apps/admin/EstructuraAdmin'
 import { EstructuraCaja } from './apps/caja/EstructuraCaja'
+import {
+  AbrirTurno,
+  Cierre,
+  Cobro,
+  Devoluciones,
+  Efectivo,
+  Pedidos,
+  Recibo,
+  Venta,
+  VentasTurno,
+} from './apps/caja/perezosas'
 import { PANTALLAS_ADMIN, PANTALLAS_CAJA, PANTALLAS_TIENDA, type Pantalla } from './apps/pantallas'
 import { Carrito } from './apps/tienda/Carrito'
 import { Catalogo } from './apps/tienda/Catalogo'
@@ -53,6 +64,18 @@ const TIENDA: Hechas = {
   ),
 }
 
+const CAJA: Hechas = {
+  '': <Venta />,
+  'abrir-turno': <AbrirTurno />,
+  'cobro/:id': <Cobro />,
+  'recibo/:id': <Recibo />,
+  ventas: <VentasTurno />,
+  devoluciones: <Devoluciones />,
+  efectivo: <Efectivo />,
+  pedidos: <Pedidos />,
+  cierre: <Cierre />,
+}
+
 function hijas(pantallas: Pantalla[], hechas: Hechas = {}): RouteObject[] {
   return [
     ...pantallas.map((p) => {
@@ -84,7 +107,7 @@ export const rutas: RouteObject[] = [
           </RequiereSesion>
         ),
         errorElement: <ErrorRuta />,
-        children: hijas(PANTALLAS_CAJA),
+        children: hijas(PANTALLAS_CAJA, CAJA),
       },
       {
         path: '/admin',

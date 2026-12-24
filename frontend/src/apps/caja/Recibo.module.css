@@ -1,0 +1,107 @@
+.recibo {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px;
+  background: #fff;
+  color: #000;
+  border: 1px dashed var(--linea);
+  border-radius: var(--radio);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.centro {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 2px;
+}
+
+.tienda {
+  font-size: 17px;
+}
+
+.tabla {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.tabla th {
+  text-align: left;
+  border-bottom: 1px dashed #000;
+  padding: 2px 0;
+}
+
+.tabla td {
+  padding: 3px 0;
+  vertical-align: top;
+}
+
+.tabla .num,
+.tabla :global(.num) {
+  text-align: right;
+  white-space: nowrap;
+  padding-left: 8px;
+}
+
+.nota {
+  display: block;
+  font-size: 12px;
+}
+
+.totales {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 8px;
+  margin: 0;
+  padding-top: 6px;
+  border-top: 1px dashed #000;
+}
+
+.totales dd {
+  margin: 0;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.fuerte {
+  font-weight: 700;
+  font-size: 15px;
+}
+
+.enlaceBoton {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--tactil);
+  padding: 0 16px;
+  border: 1px solid var(--linea);
+  border-radius: var(--radio);
+  background: var(--superficie);
+  color: var(--tinta);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+/* Impresora térmica: rollo de 80 mm, área útil de unos 72 mm. */
+@media print {
+  @page {
+    size: 80mm auto;
+    margin: 0;
+  }
+
+  .noImprimir {
+    display: none !important;
+  }
+
+  .recibo {
+    width: 72mm;
+    margin: 0 auto;
+    padding: 4mm 0;
+    border: 0;
+    border-radius: 0;
+    font-size: 11px;
+  }
+}
