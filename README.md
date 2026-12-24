@@ -139,6 +139,8 @@ Todos los errores tienen la misma forma:
 
 ## Conectar un frontend (React)
 
+La lista de rutas nuevas para el front, con permisos y ejemplos de respuesta, está en [docs/RUTAS_FRONT.md](docs/RUTAS_FRONT.md).
+
 1. Arranca la API con `python manage.py runserver` (queda en `http://127.0.0.1:8000`).
 2. Crea el frontend, por ejemplo con Vite: `npm create vite@latest tienda-front -- --template react-ts`. Vite usa el puerto 5173, que la API ya permite por CORS. Si usas otro puerto, agrégalo a `CORS_ALLOWED_ORIGINS` en el `.env`.
 3. Llama a la API con su dirección completa (`http://127.0.0.1:8000/api/v1/...`) y envía el token en el encabezado `Authorization: Bearer <access>`. No se usan cookies.
