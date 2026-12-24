@@ -13,7 +13,7 @@ import {
 } from '../../admin/finanzas'
 import { enviarFormulario } from '../../api/archivos'
 import { api, datos } from '../../api/cliente'
-import { ErrorApi } from '../../api/errores'
+import { AvisoUsuario, ErrorApi } from '../../api/errores'
 import { Aviso } from '../../componentes/Aviso'
 import { AvisoError } from '../../componentes/AvisoError'
 import { Boton } from '../../componentes/Boton'
@@ -190,7 +190,7 @@ export function Gastos() {
         alCancelar={() => setAnulando(null)}
         alConfirmar={async () => {
           if (!anulando) return
-          if (!motivo.trim()) throw new Error('Escribe el motivo.')
+          if (!motivo.trim()) throw new AvisoUsuario('Escribe el motivo.')
           await datos(
             api.POST('/api/v1/gastos/{id}/anular/', {
               params: { path: { id: anulando.id } },

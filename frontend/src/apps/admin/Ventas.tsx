@@ -3,6 +3,7 @@ import { useState } from 'react'
 
 import { NOMBRE_ORIGEN, type Venta } from '../../admin/finanzas'
 import { api, datos } from '../../api/cliente'
+import { AvisoUsuario } from '../../api/errores'
 import { AvisoError } from '../../componentes/AvisoError'
 import { Boton } from '../../componentes/Boton'
 import { Campo } from '../../componentes/Campo'
@@ -187,7 +188,7 @@ export function Ventas() {
         alCancelar={() => setCancelando(false)}
         alConfirmar={async () => {
           if (!abierta) return
-          if (!motivo.trim()) throw new Error('Escribe el motivo.')
+          if (!motivo.trim()) throw new AvisoUsuario('Escribe el motivo.')
           const venta = await datos(
             api.POST('/api/v1/ventas/{id}/cancelar/', {
               params: { path: { id: abierta.id } },

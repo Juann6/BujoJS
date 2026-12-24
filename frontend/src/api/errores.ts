@@ -6,6 +6,16 @@ export const MENSAJE_SIN_PERMISO = 'No tienes permiso para esto.'
 export const MENSAJE_SIN_CONEXION =
   'No pudimos conectar con la tienda. Revisa tu conexión e inténtalo de nuevo.'
 export const MENSAJE_GENERICO = 'Algo salió mal. Inténtalo de nuevo en un momento.'
+export const MENSAJE_API_NO_RESPONDE =
+  'La tienda no está respondiendo en este momento. Inténtalo de nuevo en unos minutos.'
+
+/** Error con un texto pensado para mostrarse tal cual (por ejemplo, «Escribe el motivo.»). */
+export class AvisoUsuario extends Error {
+  constructor(mensaje: string) {
+    super(mensaje)
+    this.name = 'AvisoUsuario'
+  }
+}
 
 export type CamposConError = Record<string, string[]>
 
@@ -63,7 +73,9 @@ function esPermisoGenerico(detail: string): boolean {
 export function errorDesdeRespuesta(estado: number, cuerpo: unknown): ErrorApi {
   const datos = (cuerpo && typeof cuerpo === 'object' ? cuerpo : {}) as Record<string, unknown>
   const codigo = typeof datos.codigo === 'string' ? datos.codigo : `http_${estado}`
-  let detail = typeof datos.detail === 'string' && datos.detail ? datos.detail : MENSAJE_GENERICO
+  // Sin cuerpo de la API: si el servidor está caído o reiniciándose (502, 503, 504), se dice así.
+  const sinDetalle = estado >= 502 && estado <= 504 ? MENSAJE_API_NO_RESPONDE : MENSAJE_GENERICO
+  let detail = typeof datos.detail === 'string' && datos.detail ? datos.detail : sinDetalle
   if (estado === 403 && codigo !== 'debe_cambiar_clave' && esPermisoGenerico(detail)) {
     detail = MENSAJE_SIN_PERMISO
   }
@@ -82,6 +94,6 @@ export function errorSinConexion(): ErrorApi {
 
 /** Mensaje para mostrar de cualquier error (ErrorApi u otro). */
 export function mensajeDeError(error: unknown): string {
-  if (error instanceof ErrorApi) return error.detail
+  if (error instanceof ErrorApi || error instanceof AvisoUsuario) return error.message
   return MENSAJE_GENERICO
 }
