@@ -3057,6 +3057,10 @@ export interface components {
             /** @description Falso si todas las variaciones son color Única y talla Única: el front oculta los selectores */
             readonly tiene_opciones: boolean;
             readonly imagen_principal: string | null;
+            /** @description Solo llega a administradores (el esquema lo marca obligatorio por ser de solo lectura). */
+            readonly activo: boolean;
+            /** @description Solo llega a administradores (el esquema lo marca obligatorio por ser de solo lectura). */
+            readonly aplica_iva: boolean;
             descripcion?: string;
             readonly imagenes: components["schemas"]["Imagen"][];
             readonly variaciones: components["schemas"]["VariacionPublica"][];
@@ -3109,6 +3113,10 @@ export interface components {
             /** @description Falso si todas las variaciones son color Única y talla Única: el front oculta los selectores */
             readonly tiene_opciones: boolean;
             readonly imagen_principal: string | null;
+            /** @description Solo llega a administradores (el esquema lo marca obligatorio por ser de solo lectura). */
+            readonly activo: boolean;
+            /** @description Solo llega a administradores (el esquema lo marca obligatorio por ser de solo lectura). */
+            readonly aplica_iva: boolean;
         };
         ProductoMini: {
             readonly id: number;
@@ -3423,8 +3431,11 @@ export interface components {
         VariacionAdmin: {
             readonly id: number;
             producto: number;
+            readonly producto_nombre: string;
             color: number;
+            readonly color_nombre: string;
             talla: number;
+            readonly talla_nombre: string;
             /** @description Déjalo vacío para generarlo automáticamente (BUHO-000123). Se guarda en mayúsculas. */
             sku?: string;
             /**

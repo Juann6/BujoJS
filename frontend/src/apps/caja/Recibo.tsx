@@ -10,7 +10,7 @@ import { aCentavos } from '../../utilidades/dinero'
 import { formatearFechaHora } from '../../utilidades/fechas'
 import { useFocoInicial } from '../../utilidades/foco'
 import { formatearPesos } from '../../utilidades/pesos'
-import estilos from './Caja.module.css'
+import estilos from '../../estilos/pantallas.module.css'
 import type { EfectivoRecibido } from './Cobro'
 import recibo from './Recibo.module.css'
 

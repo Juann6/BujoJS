@@ -2,6 +2,21 @@ import type { ReactElement } from 'react'
 import type { RouteObject } from 'react-router'
 
 import { EstructuraAdmin } from './apps/admin/EstructuraAdmin'
+import {
+  Compra as AdminCompra,
+  Compras as AdminCompras,
+  Descuentos as AdminDescuentos,
+  Etiquetas as AdminEtiquetas,
+  Inicio as AdminInicio,
+  Inventario as AdminInventario,
+  Listas as AdminListas,
+  PrecioVariacion as AdminPrecioVariacion,
+  Producto as AdminProducto,
+  Productos as AdminProductos,
+  Proveedores as AdminProveedores,
+  RecibirCompra as AdminRecibirCompra,
+  VariacionesBloque as AdminVariacionesBloque,
+} from './apps/admin/perezosas'
 import { EstructuraCaja } from './apps/caja/EstructuraCaja'
 import {
   AbrirTurno,
@@ -76,6 +91,22 @@ const CAJA: Hechas = {
   cierre: <Cierre />,
 }
 
+const ADMIN: Hechas = {
+  '': <AdminInicio />,
+  productos: <AdminProductos />,
+  'productos/:id': <AdminProducto />,
+  'productos/:id/variaciones': <AdminVariacionesBloque />,
+  'variaciones/:id': <AdminPrecioVariacion />,
+  descuentos: <AdminDescuentos />,
+  listas: <AdminListas />,
+  inventario: <AdminInventario />,
+  compras: <AdminCompras />,
+  'compras/:id': <AdminCompra />,
+  'compras/:id/recibir': <AdminRecibirCompra />,
+  proveedores: <AdminProveedores />,
+  etiquetas: <AdminEtiquetas />,
+}
+
 function hijas(pantallas: Pantalla[], hechas: Hechas = {}): RouteObject[] {
   return [
     ...pantallas.map((p) => {
@@ -117,7 +148,7 @@ export const rutas: RouteObject[] = [
           </RequiereSesion>
         ),
         errorElement: <ErrorRuta />,
-        children: hijas(PANTALLAS_ADMIN),
+        children: hijas(PANTALLAS_ADMIN, ADMIN),
       },
       {
         path: '/',

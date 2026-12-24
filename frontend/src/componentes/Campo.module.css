@@ -34,3 +34,26 @@
   font-weight: 600;
   color: var(--error);
 }
+
+.area {
+  min-height: 96px;
+  padding: 10px 12px;
+  resize: vertical;
+}
+
+.casilla {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.casilla input {
+  width: 20px;
+  height: 20px;
+  margin: 1px 0 0;
+  flex: none;
+}
+
+.casilla label {
+  font-weight: 600;
+}

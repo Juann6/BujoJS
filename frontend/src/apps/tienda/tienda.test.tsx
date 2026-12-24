@@ -370,10 +370,11 @@ describe('compra completa (T5 → T6 → T7)', () => {
 
 describe('seguimiento sin cuenta (T7)', () => {
   it('consulta con el código y el correo y abre el pedido', async () => {
-    let cuerpo: unknown = null
+    // La página del pedido puede volver a consultar (con el código en mayúsculas): se revisa la primera.
+    const cuerpos: unknown[] = []
     servidor.use(
       http.post(`${API_URL}/pedidos/consultar/`, async ({ request }) => {
-        cuerpo = await request.json()
+        cuerpos.push(await request.json())
         return HttpResponse.json(pedidoDePrueba({ estado: 'ENVIADA', pagos: [] }))
       }),
     )
@@ -386,7 +387,7 @@ describe('seguimiento sin cuenta (T7)', () => {
     expect(
       await screen.findByRole('heading', { name: 'Tu pedido va en camino' }),
     ).toBeInTheDocument()
-    expect(cuerpo).toEqual({ referencia: 'buho-7mw5a99w', correo: 'laura@correo.com' })
+    expect(cuerpos[0]).toEqual({ referencia: 'buho-7mw5a99w', correo: 'laura@correo.com' })
   })
 
   it('un pedido que no se encuentra lo dice', async () => {

@@ -1,4 +1,7 @@
+import { Suspense } from 'react'
 import { NavLink, Outlet } from 'react-router'
+
+import { Cargando } from '../../componentes/Cargando'
 
 import { MenuUsuario } from '../../sesion/MenuUsuario'
 import { enlace, PANTALLAS_ADMIN, type Pantalla } from '../pantallas'
@@ -57,7 +60,9 @@ export function EstructuraAdmin() {
         </div>
       </aside>
       <main id="contenido" className={estilos.contenido} tabIndex={-1}>
-        <Outlet />
+        <Suspense fallback={<Cargando />}>
+          <Outlet />
+        </Suspense>
       </main>
     </div>
   )

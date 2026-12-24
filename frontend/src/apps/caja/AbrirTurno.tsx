@@ -9,7 +9,7 @@ import { Boton } from '../../componentes/Boton'
 import { Campo } from '../../componentes/Campo'
 import { deCentavos, leerPesos } from '../../utilidades/dinero'
 import { useFocoInicial } from '../../utilidades/foco'
-import estilos from './Caja.module.css'
+import estilos from '../../estilos/pantallas.module.css'
 
 /** C1. Sin turno abierto no se puede cobrar: se abre con el efectivo que hay en la caja. */
 export function AbrirTurno() {

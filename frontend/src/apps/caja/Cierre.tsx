@@ -11,7 +11,7 @@ import { DialogoConfirmacion } from '../../componentes/DialogoConfirmacion'
 import { formatearFechaHora } from '../../utilidades/fechas'
 import { aCentavos, deCentavos, leerPesos } from '../../utilidades/dinero'
 import { formatearPesos } from '../../utilidades/pesos'
-import estilos from './Caja.module.css'
+import estilos from '../../estilos/pantallas.module.css'
 
 const BILLETES = [100_000, 50_000, 20_000, 10_000, 5_000, 2_000, 1_000]
 

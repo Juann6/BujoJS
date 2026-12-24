@@ -11,7 +11,7 @@ import { Tabla, type Columna } from '../../componentes/Tabla'
 import { formatearHora } from '../../tienda/pedido'
 import { deCentavos, leerPesos } from '../../utilidades/dinero'
 import { formatearPesos } from '../../utilidades/pesos'
-import estilos from './Caja.module.css'
+import estilos from '../../estilos/pantallas.module.css'
 
 type Movimiento = Turno['movimientos'][number]
 type Tipo = Movimiento['tipo']

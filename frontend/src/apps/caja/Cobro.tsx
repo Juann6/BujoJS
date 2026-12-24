@@ -21,7 +21,7 @@ import { useSesion } from '../../sesion/contexto'
 import { aCentavos, deCentavos, leerPesos } from '../../utilidades/dinero'
 import { useFocoInicial } from '../../utilidades/foco'
 import { formatearPesos } from '../../utilidades/pesos'
-import estilos from './Caja.module.css'
+import estilos from '../../estilos/pantallas.module.css'
 
 /** En la caja no se cobra con la pasarela: esa es solo para la tienda en línea. */
 const METODOS: MetodoPago[] = [

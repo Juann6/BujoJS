@@ -24,7 +24,7 @@ import { useSesion } from '../../sesion/contexto'
 import { formatearFechaHora } from '../../utilidades/fechas'
 import { useFocoInicial } from '../../utilidades/foco'
 import { formatearPesos } from '../../utilidades/pesos'
-import estilos from './Caja.module.css'
+import estilos from '../../estilos/pantallas.module.css'
 
 const DEVOLVIBLES = ['PAGADA', 'ENVIADA', 'ENTREGADA']
 const METODOS_REEMBOLSO = [

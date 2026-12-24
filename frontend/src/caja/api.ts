@@ -99,8 +99,8 @@ export type VariacionCaja = {
 }
 
 /**
- * Un vendedor recibe la variación con el nombre del producto, el color y la talla; un
- * administrador la recibe con sus costos pero solo con los ids (ver PENDIENTES_API.md).
+ * Un vendedor recibe la variación con el producto, el color y la talla como objetos; un
+ * administrador la recibe con sus costos y con esos nombres en campos aparte.
  */
 function paraCaja(v: VariacionPersonal | VariacionAdmin): VariacionCaja {
   const comun = {
@@ -109,8 +109,14 @@ function paraCaja(v: VariacionPersonal | VariacionAdmin): VariacionCaja {
     precio_final: v.precio_final,
     disponibles: v.disponibles,
   }
-  if (typeof v.producto === 'number')
-    return { ...comun, nombre: v.sku || `Variación ${v.id}`, detalle: '' }
+  if (typeof v.producto === 'number') {
+    const admin = v as VariacionAdmin
+    return {
+      ...comun,
+      nombre: admin.producto_nombre,
+      detalle: detalleDe(admin.color_nombre, admin.talla_nombre),
+    }
+  }
   const personal = v as VariacionPersonal
   return {
     ...comun,

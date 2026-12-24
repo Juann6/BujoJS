@@ -22,21 +22,36 @@ cambia la API: cada punto se resuelve en `tiendabuho/` en su propia etapa.
      el front lo envía con ese valor.
    - `DELETE ventas/{id}/productos/{detalle_id}/` declara 204, pero devuelve 200
      con la `Venta`.
-3. **Un administrador recibe las variaciones sin nombres en la caja.**
-   `variaciones/por-codigo/{codigo}/` y `variaciones/?search=` responden
-   `VariacionAdmin` a un administrador: `producto`, `color` y `talla` llegan
-   como ids. En la caja el administrador ve el SKU en lugar del nombre del
-   producto (`src/caja/api.ts`, función `paraCaja`). Arreglo sugerido: que
-   `VariacionAdminSerializer` incluya `producto_nombre`, `color_nombre` y
-   `talla_nombre` (o que `por-codigo` use `VariacionPersonalSerializer`).
-4. **La búsqueda de ventas no incluye el código.** `ventas/?search=` busca por
+3. **La búsqueda de ventas no incluye el código.** `ventas/?search=` busca por
    nombre, correo, teléfono y referencia de pago, pero no por `codigo`
    (`BUHO-XXXXXXXX`). Para devoluciones la caja busca por el número de venta,
    que va en el recibo. Arreglo sugerido: agregar `codigo` a `search_fields` de
    `VentaViewSet`.
-5. **La API acepta pagos mayores a lo que falta.** `POST ventas/{id}/pagos/`
+4. **La API acepta pagos mayores a lo que falta.** `POST ventas/{id}/pagos/`
    no rechaza un monto mayor al saldo pendiente. La caja registra el efectivo
    hasta lo que falta y calcula el cambio, pero conviene que la API lo valide.
+5. **El esquema de la administración no coincide con lo que recibe el
+   administrador** (fase 4). El front usa conversiones de tipo; conviene
+   corregir el esquema y luego `npm run api:tipos`:
+   - `variaciones/` y `variaciones/{id}/` declaran `VariacionPersonal`, pero a
+     un administrador le responden (y le aceptan) `VariacionAdmin`.
+   - `POST compras/{id}/escanear/`, `POST productos/{id}/variaciones/generar/`
+     y los `reportes/` no declaran su respuesta; `POST variaciones/etiquetas/`
+     no declara su cuerpo.
+   - `PATCH compras/{id}/` marca `numero_factura` como obligatorio aunque es una
+     edición parcial.
+   - `activo` y `aplica_iva` de `ProductoLista`/`ProductoDetalle` figuran como
+     obligatorios (son de solo lectura), pero solo llegan a administradores.
+6. **`productos/` no filtra por `activo`.** La lista de productos de la
+   administración separa activos e inactivos solo en la página que tiene a la
+   vista. Arreglo sugerido: agregar `activo` a `filterset_fields`.
+
+## Resueltos
+
+- **Nombres en las variaciones del administrador** y **`activo`/`aplica_iva`
+  para el administrador** (fase 4): la API ahora los envía solo a
+  administradores (`VariacionAdminSerializer` y `ProductoListaSerializer`). La
+  caja muestra el nombre del producto también a un administrador.
 
 ## Notas para las próximas fases (no son cambios de la API)
 
@@ -61,3 +76,7 @@ cambia la API: cada punto se resuelve en `tiendabuho/` en su propia etapa.
   `cerrar/`. Un 403 con explicación propia (el límite de descuento del
   vendedor) se muestra tal cual; solo el 403 genérico se cambia por
   «No tienes permiso para esto».
+- **Administración (fase 4):** las etiquetas en PDF (`variaciones/etiquetas/` y
+  `compras/{id}/etiquetas/`) y la subida de fotos (multipart) van por
+  `src/api/archivos.ts`. Un código desconocido al recibir una compra (404 de
+  `escanear/`) ofrece crear el producto con ese código.

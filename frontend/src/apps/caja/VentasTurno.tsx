@@ -12,7 +12,7 @@ import { Tabla, type Columna } from '../../componentes/Tabla'
 import { useSesion } from '../../sesion/contexto'
 import { formatearHora, unidades } from '../../tienda/pedido'
 import { formatearPesos } from '../../utilidades/pesos'
-import estilos from './Caja.module.css'
+import estilos from '../../estilos/pantallas.module.css'
 
 /** Fecha local "2026-12-24" de una fecha ISO (el filtro desde= de la API es por día). */
 function diaLocal(iso: string): string {

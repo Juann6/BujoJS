@@ -99,6 +99,7 @@ export const PANTALLAS_ADMIN: Pantalla[] = [
     menu: 'Compras',
     grupo: 'Inventario',
   },
+  { codigo: 'A9', titulo: 'Compra', ruta: 'compras/:id', fase: 4 },
   { codigo: 'A21', titulo: 'Recibir compra con lector', ruta: 'compras/:id/recibir', fase: 4 },
   {
     codigo: 'A8',

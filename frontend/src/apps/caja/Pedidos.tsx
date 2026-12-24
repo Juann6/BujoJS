@@ -13,7 +13,7 @@ import { EtiquetaEstado } from '../../componentes/EtiquetaEstado'
 import { deCentavos, leerPesos } from '../../utilidades/dinero'
 import { formatearFechaHora } from '../../utilidades/fechas'
 import { formatearPesos } from '../../utilidades/pesos'
-import estilos from './Caja.module.css'
+import estilos from '../../estilos/pantallas.module.css'
 
 type Estado = 'PENDIENTE_PAGO' | 'PAGADA' | 'ENVIADA'
 

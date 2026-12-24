@@ -28,6 +28,8 @@ export function productoLista(
     es_destacado: false,
     tiene_opciones: true,
     imagen_principal: null,
+    activo: true,
+    aplica_iva: true,
     ...extra,
   }
 }

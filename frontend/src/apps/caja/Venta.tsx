@@ -31,7 +31,7 @@ import { unidades } from '../../tienda/pedido'
 import { aCentavos, deCentavos, leerPesos } from '../../utilidades/dinero'
 import { useFocoInicial } from '../../utilidades/foco'
 import { formatearPesos } from '../../utilidades/pesos'
-import estilos from './Caja.module.css'
+import estilos from '../../estilos/pantallas.module.css'
 
 type CambioLinea =
   | { detalle: number; quitar: true }
